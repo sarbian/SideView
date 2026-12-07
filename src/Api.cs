@@ -91,7 +91,8 @@ namespace SideView
         /// <summary>
         ///     While any id has asked to skip the pointer lock, SideView sets none (and removes the one it holds). Use it while a
         ///     mod needs the camera controls even over the window, e.g. a window that draws a 3D view. Ask again with
-        ///     <c>skip = false</c> to release your id. A null or empty id is ignored; does nothing while SideView is inactive.
+        ///     <c>skip = false</c> to release your id: always pair every <c>true</c> with a <c>false</c>. A null or empty id is
+        ///     ignored. An id skipped while SideView is inactive is dropped, so call it once <see cref="IsAvailable" /> is true.
         /// </summary>
         public static void SetLockSkipped(string id, bool skip)
         {

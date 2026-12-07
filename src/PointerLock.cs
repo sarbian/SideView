@@ -96,11 +96,17 @@ namespace SideView
 
         void OnSceneLoaded(Scene scene, LoadSceneMode mode) => suppressedUntil = 0f;
 
-        // the OS pointer is not followed while another window has the focus
+        // The lock is removed at the focus-loss event and recomputed from the pointer on the next frame, so it can come back
+        // while the stale pointer is still over the window. It is deliberately not gated on the focus: clicking SideView's own
+        // window makes it the foreground window, and it is not known whether Unity then reports the application as unfocused,
+        // so a gate could drop the lock exactly when the pointer is on the window. A lock held while KSP is in the background
+        // is harmless (KSP gets no input then), and the next real mouse move corrects it.
         void OnApplicationFocus(bool focus)
         {
             if (!focus) RemoveLock();
         }
+
+        void OnDisable() => RemoveLock();
 
         void Update()
         {
