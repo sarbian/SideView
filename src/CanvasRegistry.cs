@@ -86,7 +86,6 @@ namespace SideView
         {
             float s = GameSettings.UI_SCALE;
             if (!(s > 0.01f)) s = 1f; // not loaded yet, or nonsense
-            appliedScale = s;
             return s;
         }
     }
