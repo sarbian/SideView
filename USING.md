@@ -23,6 +23,9 @@ Copy [`Client/SideViewClient.cs`](Client/SideViewClient.cs) into your mod's sour
 Get the canvas when it exists, add a panel, release it when your behaviour goes away:
 
 ```csharp
+using UnityEngine;
+using UnityEngine.UI;
+
 [KSPAddon(KSPAddon.Startup.MainMenu, false)]
 public class MyPanel : MonoBehaviour
 {

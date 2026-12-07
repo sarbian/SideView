@@ -34,6 +34,11 @@ namespace SideView
 
         internal Settings Settings { get; private set; } = new Settings();
 
+        /// <summary>Enabled and the monitor as the file said at the start: what this run uses, whatever the settings window saves.</summary>
+        internal bool StartEnabled { get; private set; } = true;
+
+        internal int StartMonitor { get; private set; } = 1;
+
         /// <summary>The mods' canvases, null while inactive.</summary>
         internal CanvasRegistry Canvases { get; private set; }
 
@@ -57,6 +62,8 @@ namespace SideView
 
             SettingsReadTimestamp = Stopwatch.GetTimestamp();
             Settings = Settings.Load();
+            StartEnabled = Settings.Enabled;
+            StartMonitor = Settings.Monitor;
             Debug.Log($"[SideView] settings read at frame {Time.frameCount}");
             if (!Settings.Enabled)
             {

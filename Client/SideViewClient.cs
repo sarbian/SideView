@@ -184,7 +184,10 @@ internal static class SideViewClient
         }
 
         FieldInfo version = api.GetField("InterfaceVersion", BindingFlags.Public | BindingFlags.Static);
-        int have = version != null && version.IsLiteral ? Convert.ToInt32(version.GetRawConstantValue()) : 0;
+        // a const is read from its metadata, a static readonly field from the field itself
+        int have = 0;
+        if (version != null)
+            have = version.IsLiteral ? Convert.ToInt32(version.GetRawConstantValue()) : Convert.ToInt32(version.GetValue(null));
         if (have < ClientVersion)
         {
             GiveUp($"SideView's interface version is {have}, this client needs {ClientVersion}: update SideView", true);
