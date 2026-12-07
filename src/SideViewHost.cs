@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using Debug = UnityEngine.Debug;
 
@@ -74,6 +75,7 @@ namespace SideView
             try
             {
                 Display display = Display.displays[monitor];
+                pointer.FindWindow(); // before Activate(): the extra window doesn't exist yet
                 display.Activate();
                 DisplayIndex = monitor;
                 Active = true;
@@ -91,16 +93,21 @@ namespace SideView
             }
         }
 
-        // With the real mouse, clicks on the extra window land right only while KSP's main window is borderless fullscreen over
-        // the primary monitor (Spike 227): Input.mousePosition counts from the main window's client corner, RelativeMouseAt from
-        // the monitor's. KSP applies its own saved resolution after startup, so this compares every frame and changes the
-        // window at most once a second, and gives up after MaxMainWindowTries changes in a scene (DPI scaling, KSP applying its
-        // own resolution again) so it can't flicker for ever: it tries again after the next scene change. Display 0 is the
-        // main window's display. It never touches settings.cfg or GameSettings.
+        // With the real mouse, Input.mousePosition counts from the main window's client corner and RelativeMouseAt (uGUI's
+        // routing to the extra window) from the primary monitor's corner (Spike 227). The normal path corrects uGUI's pointer
+        // (MainWindowPointer, an input override chained to any other) and leaves the main window alone. Only when the main
+        // window or its client rect can't be read does it fall back to forcing the main window borderless fullscreen: KSP
+        // applies its own saved resolution after startup, so that compares every frame and changes the window at most once a
+        // second, and gives up after MaxMainWindowTries changes in a scene (DPI scaling, KSP applying its own resolution again)
+        // so it can't flicker for ever: it tries again after the next scene change. Display 0 is the main window's display.
+        // It never touches settings.cfg or GameSettings, and never calls Screen.SetResolution while the offset path is in use.
         void Update()
         {
             if (!Active) return;
             Canvases?.RefreshScale();
+            pointer.Refresh();
+            OffsetBaseInput.EnsureInstalled(pointer);
+            if (pointer.Ok) return;
             int scene = SceneManager.GetActiveScene().handle;
             if (scene != mainWindowScene)
             {
@@ -134,6 +141,45 @@ namespace SideView
             Screen.SetResolution(w, h, FullScreenMode.FullScreenWindow);
             nextWindowCheck = Time.realtimeSinceStartup + 1f;
         }
+
+        // a module recreated by a scene change gets the override before its first Process
+        void LateUpdate()
+        {
+            if (Active) OffsetBaseInput.EnsureInstalled(pointer);
+        }
+
+        readonly MainWindowPointer pointer = new MainWindowPointer();
+
+        /// <summary>
+        ///     True while uGUI's pointer is corrected from the main window's client rect (the normal path). False while inactive,
+        ///     and in the fallback, where SideView changes the main window instead.
+        /// </summary>
+        public bool OffsetPathActive => Active && pointer.Ok;
+
+        /// <summary>True while the main window can't be read and SideView keeps it borderless fullscreen instead.</summary>
+        public bool MainWindowFallbackActive => Active && !pointer.Ok;
+
+        /// <summary>Why the offset path is not in use (null while it is, or while inactive).</summary>
+        public string OffsetFailReason => Active ? pointer.FailReason : null;
+
+        /// <summary>The offset added to a raw pointer position outside the main window's client rect (zero if not read).</summary>
+        public Vector2 PointerOffset
+        {
+            get
+            {
+                pointer.Refresh();
+                return pointer.Offset;
+            }
+        }
+
+        /// <summary>The corrected position for a raw <c>Input.mousePosition</c> (the raw one while inactive or in the fallback).</summary>
+        public Vector2 CorrectPointer(Vector2 raw) => Active ? pointer.Correct(raw) : raw;
+
+        /// <summary>True when <paramref name="input" /> is SideView's input override of the uGUI module.</summary>
+        public bool IsPointerOverride(BaseInput input) => input is OffsetBaseInput;
+
+        /// <summary>The input source SideView's override wraps (another mod's override), null for uGUI's default.</summary>
+        public BaseInput PointerInputInner(BaseInput input) => (input as OffsetBaseInput)?.Inner;
 
         const int MaxMainWindowTries = 5;
         float nextWindowCheck;

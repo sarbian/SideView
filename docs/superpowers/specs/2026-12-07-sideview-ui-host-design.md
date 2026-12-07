@@ -23,13 +23,13 @@ The 2017 SideView (a map view on the second monitor) is no longer part of the co
 - A framed window (title bar, OS resize). Borderless only.
 - More than one extra window. Unity opens one display per monitor, so a PC with two monitors has one. (More monitors could come later.)
 - Layout between mods: SideView doesn't arrange or tile mods' UI. Mods may overlap each other, as on the main screen.
-- Restoring KSP's main window: while SideView is active it keeps KSP's main window borderless fullscreen on the primary monitor, and doesn't give that back (see the constraints).
+- Changing KSP's main window. It stays as KSP set it; SideView corrects uGUI's pointer instead (see the constraints). Only in the fallback (the main window can't be read) does it force borderless fullscreen and not give that back.
 - Closing the extra window while KSP runs: Unity can't deactivate a display.
 - The map view, and any other content drawn by SideView itself.
 
 ## Anti-goals (a failure even if it works)
 
-- Any OS-specific call (P/Invoke, Win32). Borderless-only plus keeping the main window borderless fullscreen through Unity's `Screen.SetResolution` means none is needed: `Display.SetParams` is a Unity call, even though it only works on Windows.
+- Any OS-specific call except user32 calls that read KSP's main window position and client rect (P/Invoke: `EnumWindows`, `GetClientRect`, `ClientToScreen`, `IsWindow`, class and title lookups). Nothing writes to a window or sends input. `Display.SetParams` is a Unity call, even though it only works on Windows.
 - A mod that breaks or refuses to load when SideView is missing.
 - A stuck input lock: KSP's camera locked after the pointer left the window or after a scene change (the 2017 code had this bug).
 - SideView depending on KodeKit, MechJeb or any other mod.
@@ -39,7 +39,7 @@ The 2017 SideView (a map view on the second monitor) is no longer part of the co
 From MechJeb2_UI Spikes 122 and 123 (PC, Windows, 2026-11-17):
 
 - `Display.displays[i].Activate()` opens a borderless popup window covering monitor i. It can't be undone. It also turns KSP's main window into a borderless window covering its own monitor.
-- **With the real mouse, clicks on display 1 reach the right place only when KSP's main window is borderless fullscreen covering the primary monitor** (Spike 227 J1723, J1732): Unity's real `Input.mousePosition` is measured from the main window's client corner, `RelativeMouseAt` from the primary monitor's corner. So while it is active SideView keeps the main window at `Screen.SetResolution(Display.displays[0].systemWidth, Display.displays[0].systemHeight, FullScreenMode.FullScreenWindow)`: checked every frame, applied at most once per second (KSP applies its own saved resolution after startup, later than `Startup.Instantly`), each change logged once, and it never writes `settings.cfg` or `GameSettings`. The settings window must say so.
+- **With the real mouse, clicks on display 1 reach the right place only after a pointer correction** (Spike 227 J1723, J1732, `fix=offset` J1741): Unity's real `Input.mousePosition` is measured from the main window's client corner, `RelativeMouseAt` (so uGUI's routing to display 1) from the primary monitor's corner. SideView reads the main window's client rect every frame (user32 `GetClientRect` + `ClientToScreen`; the window is found once before `Activate()` and looked up again if it goes away) and sets a `BaseInput` as the uGUI module's `inputOverride` that returns the corrected position: with dx = client left and dy = `Display.displays[0].systemHeight` - client bottom (top-down desktop coordinates), `raw + (dx, dy)` when raw is outside `[0, clientW) x [0, clientH)`, else raw. The override chains: whatever override the module has (another mod's, a test's `FakeInput`) becomes its inner source, and SideView re-installs itself every frame, so scene changes that recreate the module and mods that replace the override are covered. `Input.mousePosition` itself stays uncorrected: code that reads it directly (or `eventData.position` for a point on display 1, which is raw) should use the Api. A pointer on display 1 whose raw position falls inside the main client rect is read as on the main window (a limit of the approach). **Fallback:** only when the main window or its client rect can't be read (not found, minimised, zero size) SideView keeps the main window at `Screen.SetResolution(Display.displays[0].systemWidth, Display.displays[0].systemHeight, FullScreenMode.FullScreenWindow)` instead: checked every frame, applied at most once per second, at most 5 changes per scene, each change and the reason logged once, and it never writes `settings.cfg` or `GameSettings`. With the offset path in use SideView never calls `Screen.SetResolution`. The settings window must say so when the fallback is in use. The window's DPI awareness is the player's: both the client rect and `systemHeight` are read in the same coordinates, which is untested under display scaling.
 - `Display.displays[i].SetParams(w, h, x, y)` (Windows only) sets the rendering size and the window's outer size to w x h, at x, y **relative to monitor i's origin**, whatever monitor the window ends up on. For a borderless window outer = client, so the rendering size matches the window. `SetRenderingResolution` does nothing for display 1.
 - `Input.mousePosition` is not per display. `Display.RelativeMouseAt(Input.mousePosition)` returns (x, y, display) with the position in that display's pixels (bottom-up), once the extra display is active. Before activation it returns display 0.
 - uGUI's `GraphicRaycaster` uses `RelativeMouseAt` to send a click only to canvases of the display under the pointer (overlay: `canvas.targetDisplay`; camera mode: the event camera's `targetDisplay`). Clicks on display 1 reach only display 1's buttons.
@@ -58,7 +58,7 @@ From MechJeb2_UI Spikes 122 and 123 (PC, Windows, 2026-11-17):
 
 **Window kind.** A framed window via Win32 (Spike 122 run 3, works on Windows) or borderless via Unity only. *Chosen: borderless only*, no OS calls.
 
-**When it opens.** On the first mod request, at game start, or on a key. *Chosen: at game start* (when enabled), so the window is always there and the main window change happens once, at load.
+**When it opens.** On the first mod request, at game start, or on a key. *Chosen: at game start* (when enabled), so the window is always there.
 
 **Sharing the window between mods.** A canvas per mod (like a second main screen), SideView splitting the window into areas, or one mod owning the window. *Chosen: a canvas per mod*, which keeps SideView small.
 
@@ -86,7 +86,7 @@ Spikes first: the window, the clearing camera and a test canvas, with the four u
 ### Settings
 
 - `GameData/SideView/PluginData/settings.cfg`: `enabled`, `monitor` (Unity display index, default 1), `width`, `height`, `x`, `y` (relative to that monitor; defaults to the full monitor), `clearColor`. SideView writes the defaults on the first run.
-- A settings window built with KSP's `PopupDialog` / `DialogGUI`: enabled, monitor (lists the monitors Unity sees, with their sizes), size, position, Apply, Save. It notes that a monitor change needs a restart and that SideView keeps KSP's main window borderless fullscreen on the primary monitor while it is enabled. *(Builder's call, proposed by Claude.)*
+- A settings window built with KSP's `PopupDialog` / `DialogGUI`: enabled, monitor (lists the monitors Unity sees, with their sizes), size, position, Apply, Save. It notes that a monitor change needs a restart and, when the pointer-offset path can't read the main window, that SideView then keeps KSP's main window borderless fullscreen on the primary monitor. *(Builder's call, proposed by Claude.)*
 - Opened from a button on the main menu and an `ApplicationLauncher` button in the Space Center and flight. *(Claude's proposal; the exact scenes are the builder's call.)*
 
 ### Canvas per mod
