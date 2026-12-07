@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 
@@ -48,6 +49,54 @@ namespace SideView
         {
             if (!IsAvailable() || string.IsNullOrEmpty(id)) return;
             SideViewHost.Instance.Canvases.Release(id);
+        }
+
+        /// <summary>
+        ///     True while the real mouse pointer is over SideView's window. False while SideView is inactive. While it is true
+        ///     SideView holds an input lock (id "SideView", <c>ControlTypes.CAMERACONTROLS</c>) so the wheel and the right-drag
+        ///     don't move KSP's cameras.
+        /// </summary>
+        public static bool IsPointerOnWindow()
+        {
+            if (!IsAvailable()) return false;
+            try { return PointerLock.IsOnWindow(SideViewHost.Instance); }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>
+        ///     The real mouse pointer in the window's pixels, from its bottom-left corner. <c>Vector2.zero</c> when the pointer
+        ///     is not over the window (or while SideView is inactive).
+        /// </summary>
+        public static Vector2 PointerPosition()
+        {
+            if (!IsAvailable()) return Vector2.zero;
+            try { return PointerLock.PointerPosition(SideViewHost.Instance); }
+            catch (Exception) { return Vector2.zero; }
+        }
+
+        /// <summary>
+        ///     Converts a uGUI event position (for example <c>PointerEventData.position</c>; uGUI's positions already come
+        ///     through SideView's pointer correction, so this does not correct again) to the window's pixels, from its
+        ///     bottom-left corner. <c>Vector2.zero</c> when the position is not on SideView's window (or while SideView is
+        ///     inactive). Not for <c>Input.mousePosition</c>: use <see cref="PointerPosition" /> for the real pointer.
+        /// </summary>
+        /// <param name="uguiEventPosition">A uGUI event position, e.g. <c>PointerEventData.position</c>.</param>
+        public static Vector2 ToWindowPosition(Vector2 uguiEventPosition)
+        {
+            if (!IsAvailable()) return Vector2.zero;
+            try { return PointerLock.ToWindowPosition(SideViewHost.Instance, uguiEventPosition); }
+            catch (Exception) { return Vector2.zero; }
+        }
+
+        /// <summary>
+        ///     While any id has asked to skip the pointer lock, SideView sets none (and removes the one it holds). Use it while a
+        ///     mod needs the camera controls even over the window, e.g. a window that draws a 3D view. Ask again with
+        ///     <c>skip = false</c> to release your id. A null or empty id is ignored; does nothing while SideView is inactive.
+        /// </summary>
+        public static void SetLockSkipped(string id, bool skip)
+        {
+            if (!IsAvailable()) return;
+            PointerLock.SetSkipped(id, skip);
         }
     }
 }

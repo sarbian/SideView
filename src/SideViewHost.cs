@@ -82,6 +82,7 @@ namespace SideView
                 ApplyWindow(Settings.Width, Settings.Height, Settings.X, Settings.Y);
                 AddClearCamera(monitor);
                 Canvases = new CanvasRegistry(monitor);
+                gameObject.AddComponent<PointerLock>();
                 Debug.Log($"[SideView] window open on display {monitor} ({display.systemWidth}x{display.systemHeight})");
             }
             catch (Exception e)
