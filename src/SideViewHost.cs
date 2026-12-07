@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Debug = UnityEngine.Debug;
 
 namespace SideView
@@ -87,18 +88,39 @@ namespace SideView
         // With the real mouse, clicks on the extra window land right only while KSP's main window is borderless fullscreen over
         // the primary monitor (Spike 227): Input.mousePosition counts from the main window's client corner, RelativeMouseAt from
         // the monitor's. KSP applies its own saved resolution after startup, so this compares every frame and changes the
-        // window at most once a second. It never touches settings.cfg or GameSettings.
+        // window at most once a second, and gives up after MaxMainWindowTries changes in a scene (DPI scaling, KSP applying its
+        // own resolution again) so it can't flicker for ever: it tries again after the next scene change. Display 0 is the
+        // main window's display. It never touches settings.cfg or GameSettings.
         void Update()
         {
-            if (!Active || Time.realtimeSinceStartup < nextWindowCheck) return;
+            if (!Active) return;
+            int scene = SceneManager.GetActiveScene().handle;
+            if (scene != mainWindowScene)
+            {
+                mainWindowScene = scene;
+                mainWindowTries = 0;
+                mainWindowGaveUp = false;
+            }
+
+            if (mainWindowGaveUp || Time.realtimeSinceStartup < nextWindowCheck) return;
             Display main = Display.displays[0];
             int w = main.systemWidth, h = main.systemHeight;
             if (w <= 0 || h <= 0) return;
             if (Screen.fullScreenMode == FullScreenMode.FullScreenWindow && Screen.width == w && Screen.height == h) return;
             string before = $"{Screen.width}x{Screen.height} {Screen.fullScreenMode}";
+            if (mainWindowTries >= MaxMainWindowTries)
+            {
+                mainWindowGaveUp = true;
+                Debug.LogWarning($"[SideView] main window: fullscreen not taking effect ({before}, wanted {w}x{h} {FullScreenMode.FullScreenWindow}) after {mainWindowTries} tries, not retrying until the scene changes");
+                return;
+            }
+
+            mainWindowTries++;
+            MainWindowChanges++;
+            LastMainWindowChange = $"{before} -> {w}x{h} {FullScreenMode.FullScreenWindow}";
             if (before != lastLoggedChange)
             {
-                Debug.Log($"[SideView] main window {before} -> {w}x{h} {FullScreenMode.FullScreenWindow}");
+                Debug.Log("[SideView] main window " + LastMainWindowChange);
                 lastLoggedChange = before;
             }
 
@@ -106,8 +128,17 @@ namespace SideView
             nextWindowCheck = Time.realtimeSinceStartup + 1f;
         }
 
+        const int MaxMainWindowTries = 5;
         float nextWindowCheck;
         string lastLoggedChange;
+        int mainWindowScene = -1, mainWindowTries;
+        bool mainWindowGaveUp;
+
+        /// <summary>How many times SideView changed the main window's resolution or mode (0 if KSP already had it right).</summary>
+        public int MainWindowChanges { get; private set; }
+
+        /// <summary>The last change, "before -> after", or null.</summary>
+        public string LastMainWindowChange { get; private set; }
 
         void Deactivate(string reason)
         {
