@@ -46,12 +46,12 @@ From MechJeb2_UI Spikes 122 and 123 (PC, Windows, 2026-11-17):
 - A click on the extra window makes it the foreground window. KSP keeps running (`runInBackground`).
 - Unity's development console (IMGUI) drew on display 1 in one run (Spike 127).
 
-### Unverified: to check in a spike before the client API is fixed
+### Settled by MechJeb2_UI Spike 227 (PC, 2026-12-07, faked input), and what is left
 
-1. **Drags, sliders, scroll views and text fields on display 1.** Only clicks were tested. If uGUI 2019.4's `Slider`, `ScrollRect` or KodeKit's window drag use the raw `eventData.position`, they will misbehave on display 1. **The user's decision (2026-12-07): if they do, SideView corrects the pointer positions centrally**, so that mods' UI works unchanged on the extra window (for example its own input module or a raycaster that rewrites positions for display 1's canvases). It must not break KSP's own UI on the main screen. `ToWindowPosition` stays in the client file for mods' own non-uGUI code.
-2. **The whole-window lock.** Which `ControlTypes` stop KSP's camera, zoom and part hover reacting to the pointer on display 1, in flight, map view, the editors, the Space Center and the tracking station. Also whether the lock is released on pointer exit, on a scene change, and when KSP loses focus.
-3. **Keyboard focus.** After a click on the extra window it is the foreground window: does KSP still get key presses, and do uGUI input fields on display 1 get them?
-4. **A window moved off its own monitor** (SetParams with an offset onto another monitor): does `RelativeMouseAt` still report display 1, and does the borderless main window cover it or hide it when clicked?
+1. **Drags, sliders, scroll views and text fields on display 1: no central pointer fix.** `eventData.position` stays the raw `Input.mousePosition`. uGUI's `Slider`, `Scrollbar` and `InputField` already convert it with `MultipleDisplayUtilities`, and both fix candidates (a `BaseInput` that reports display-relative positions, and a raycaster that rewrites `eventData.position`) broke them (the slider never moved); the first also broke KSP's pointer-over-UI test, the second doubled the drag events. Clicks, isolation between the displays, sliders, scroll views, difference-based drags and TMP typing work unchanged. **The user's decision (2026-12-07): no fix.** Only code that places something at the absolute pointer position (a map click, a tooltip, a popup at the pointer) is off, by a constant; it converts with `ToWindowPosition` (in the client file), which maps the raw position to the extra window's pixels through `Display.RelativeMouseAt`.
+2. **The lock mask is `CAMERACONTROLS`.** It stops the wheel and the right-drag camera in the Space Center, flight and the VAB, and removing it gives them back at once. KSP already ignores the wheel over a raycast target on display 1, but not the flight camera's right-drag, so the lock is still needed. Whether the lock is released on pointer exit, on a scene change and when KSP loses focus is for the lock's own tests.
+3. **The window stays on its own monitor.** Moved onto another monitor with `SetParams`, it lost mouse routing (`RelativeMouseAt` never reported display 1) and Windows rescaled it between dpi settings. So `x`, `y` are offsets inside the chosen monitor, and SideView clamps the window into it: `width` and `height` 0 or larger than the monitor mean the monitor's size, `x` and `y` below 0 become 0, and `x + width` or `y + height` past the monitor's size moves the window back inside.
+4. **Keyboard focus: still to check by hand** (Spike 227's `manual` mode): after a click on the extra window, do keys reach KSP and a uGUI input field on display 1? Typing into a TMP field on display 1 works with faked input; real focus is not covered.
 
 ## Approaches considered
 
@@ -71,7 +71,7 @@ From MechJeb2_UI Spikes 122 and 123 (PC, Windows, 2026-11-17):
 
 ### Order of work *(Claude's call)*
 
-Spikes first: the window, the clearing camera and a test canvas, with the four unverified items checked on them. The client API is fixed only after that. The settings file and window can be built at the same time, since they don't depend on the spike results.
+Spikes first: the window, the clearing camera and a test canvas, with the four unverified items checked on them (done in Spike 227, except the keyboard focus). The client API is fixed after that. The settings file and window can be built at the same time, since they don't depend on the spike results.
 
 ### Window
 
@@ -79,6 +79,7 @@ Spikes first: the window, the clearing camera and a test canvas, with the four u
 - On the main menu's first load (a `KSPAddon` at `Startup.Instantly` or `MainMenu`, `once = true`, `DontDestroyOnLoad`), if `enabled` is true, `Display.displays.Length > monitor` and `monitor > 0`: `Display.displays[monitor].Activate()`, then `SetParams(width, height, x, y)`.
 - Otherwise (disabled, one monitor, bad index) SideView logs why and stays inactive: every request gets null.
 - A camera targets the extra display, clears it to a solid colour (setting), culling mask 0, and survives scene loads. Without it the empty window shows garbage. It only clears: the mods' canvases are overlay canvases and need no camera. Spike 123 had a camera on display 1 too and clicks routed correctly; the spike rechecks this with SideView's own camera. *(Claude's call.)*
+- The window is clamped into its monitor (see "Settled by Spike 227", item 3) at start and on every later change.
 - Size and position can change while the game runs (`SetParams` again). The monitor change takes effect at the next start.
 
 ### Settings
@@ -93,14 +94,14 @@ Spikes first: the window, the clearing camera and a test canvas, with the four u
 - Sorting order: SideView sets each canvas's order (in request order, or a priority the mod passes). The base value sits in KSP's UI range so mods' tooltips and popups behave as on the main screen. *(Range to settle by the builder.)*
 - Scale: the scaler follows KSP's UI scale (`GameSettings.UI_SCALE`) unless the mod sets it. *(Proposed by Claude.)*
 - A mod can release its canvas, which destroys it.
-- Whether a canvas is overlay or camera mode, and how events reach it, may change with the result of unverified item 1.
+- Canvases are overlay canvases: Spike 227 showed events reach them on display 1 without any change to uGUI.
 
 ### Mouse helper and lock
 
 - `IsPointerOnWindow`: true when `Display.RelativeMouseAt(Input.mousePosition).z` is the extra display.
 - `PointerPosition`: the position in the extra window's pixels, bottom-up like `Input.mousePosition`.
-- A converter from a `PointerEventData` (or a raw position) to the extra window's pixels, for mods' drag code. Its shape depends on unverified item 1.
-- Each frame (early `Update`), SideView sets an `InputLockManager` lock (id `SideView`) while the pointer is on the window, and removes it when it leaves, on scene change and when SideView is destroyed. The `ControlTypes` mask comes from unverified item 2.
+- A converter from a raw position (`PointerEventData.position`) to the extra window's pixels, for code that places something at the absolute pointer position. uGUI's own widgets and drags that move by differences need none.
+- Each frame (early `Update`), SideView sets an `InputLockManager` lock (id `SideView`) while the pointer is on the window, and removes it when it leaves, on scene change and when SideView is destroyed. The `ControlTypes` mask is `CAMERACONTROLS` (Spike 227).
 - A mod that wants KSP's controls while the pointer is on the window (a map view) can ask SideView to skip the lock while its own flag is set.
 
 ### The client source file
@@ -118,7 +119,7 @@ Not in the core. The 2017 map view stays on its branch (`claude/ksp-mod-sideview
 
 ## Testing
 
-- Each unverified item gets an in-game test first (a spike in MechJeb2_UI, through the dispatcher, `-Machine pc`: it needs the PC's second monitor). Real mouse input needs the user's OK and `-Foreground`; check first whether Spike 194's `FakeInput` can reach display 1 at all.
+- Each unverified item got an in-game test first (Spike 227 in MechJeb2_UI, through the dispatcher, `-Machine pc`: it needs the PC's second monitor). Spike 194's `FakeInput` reaches display 1, so tests need no real mouse input; only the keyboard focus needs the user and `-Foreground`.
 - Then: settings round trip, null results with SideView disabled or missing (a test mod using the client file), canvas per mod with two test mods, the lock released on exit and on scene change.
 
 ## Packaging *(Claude's call)*
@@ -127,7 +128,7 @@ Code in the SideView repo: assembly and namespace `SideView`, `GameData/SideView
 
 ## Left to the builder
 
-- The exact `ControlTypes` mask, sorting order range and scaler settings (from the spike).
+- The sorting order range and scaler settings.
 - The reflection mechanism of the client file.
 - The settings window's layout.
 - Logging and error messages.
