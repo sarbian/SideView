@@ -39,15 +39,37 @@ namespace SideView
         [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT r);
         [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref POINT p);
 
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+
         const float FindRetrySeconds = 1f;
+
+        /// <summary>
+        ///     A hard failure (window not found, the reads fail, or a window that isn't the main one) must last this many frames and
+        ///     this many seconds before the fallback is wanted: a resize, a window switch or a lookup that needs a retry is not one.
+        /// </summary>
+        const int FallbackFrames = 10;
+
+        const float FallbackSeconds = 2f;
 
         IntPtr hwnd;
         float nextFind;
         int frame = -1;
         string lastReason;
+        int failFrames;
+        float failSince;
 
-        /// <summary>True while the client rect was read this frame: the offset path is in use.</summary>
+        /// <summary>
+        ///     True while there is a good offset: the one read this frame, or the last good one kept through a transient failure
+        ///     (the window minimised, a zero-sized client rect) or a short hard one. The offset path is in use.
+        /// </summary>
         public bool Ok { get; private set; }
+
+        /// <summary>
+        ///     True when hard failures have lasted <see cref="FallbackFrames" /> frames and <see cref="FallbackSeconds" /> seconds:
+        ///     the window was never found, or the reads or the window check keep failing. Only then does SideView fall back to
+        ///     forcing the main window fullscreen. A minimised window never causes it.
+        /// </summary>
+        public bool NeedsFallback { get; private set; }
 
         /// <summary>The offset to add to a raw position that is outside the main client rect; zero while not <see cref="Ok" />.</summary>
         public Vector2 Offset { get; private set; }
@@ -55,13 +77,14 @@ namespace SideView
         /// <summary>The main window's client size in pixels (0 while not <see cref="Ok" />).</summary>
         public Vector2 ClientSize { get; private set; }
 
-        /// <summary>Why the client rect can't be read (null while it can).</summary>
+        /// <summary>Why the client rect can't be read now (null while it can).</summary>
         public string FailReason { get; private set; } = "not read yet";
 
         /// <summary>Finds the main window: the process's visible UnityWndClass window that isn't a secondary display's.</summary>
         public void FindWindow()
         {
             hwnd = IntPtr.Zero;
+            lookupError = null;
             try
             {
                 uint me = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
@@ -81,8 +104,68 @@ namespace SideView
             }
             catch (Exception e)
             {
-                Fail($"the window lookup failed: {e.GetType().Name}: {e.Message}");
+                lookupError = $"the window lookup failed: {e.GetType().Name}: {e.Message}";
             }
+        }
+
+        string lookupError;
+
+        enum Read
+        {
+            Good,
+            Transient,
+            Hard
+        }
+
+        // one look at the window: its client rect, or why not. Transient: minimised, or no client area (alt-tab from exclusive
+        // fullscreen); the last good offset stays. Hard: no window, a failing call, or a window that isn't the main one.
+        Read ReadWindow(out Vector2 offset, out Vector2 size, out string reason)
+        {
+            offset = size = Vector2.zero;
+            if (hwnd == IntPtr.Zero || !IsWindow(hwnd))
+            {
+                reason = lookupError ?? "KSP's main window was not found";
+                return Read.Hard;
+            }
+
+            if (IsIconic(hwnd))
+            {
+                reason = "the main window is minimised";
+                return Read.Transient;
+            }
+
+            int primaryHeight = Display.displays[0].systemHeight;
+            var p = new POINT();
+            if (!GetClientRect(hwnd, out RECT c) || !ClientToScreen(hwnd, ref p))
+            {
+                reason = "GetClientRect or ClientToScreen failed";
+                return Read.Hard;
+            }
+
+            int w = c.Right - c.Left, h = c.Bottom - c.Top;
+            if (w <= 0 || h <= 0)
+            {
+                reason = $"the main window's client rect is {w}x{h}";
+                return Read.Transient;
+            }
+
+            if (primaryHeight <= 0)
+            {
+                reason = $"the primary monitor is {primaryHeight} high";
+                return Read.Hard;
+            }
+
+            // the client area is the game's screen: another window (or a resize that hasn't reached Unity yet) is not the main one
+            if (w != Screen.width || h != Screen.height)
+            {
+                reason = $"the window's client area is {w}x{h} but Screen is {Screen.width}x{Screen.height}: not the main window, or the window is being resized";
+                return Read.Hard;
+            }
+
+            offset = new Vector2(p.X, primaryHeight - (p.Y + h));
+            size = new Vector2(w, h);
+            reason = null;
+            return Read.Good;
         }
 
         /// <summary>Reads the client rect once per frame.</summary>
@@ -90,60 +173,66 @@ namespace SideView
         {
             if (Time.frameCount == frame) return;
             frame = Time.frameCount;
+            Read result;
+            Vector2 offset = Vector2.zero, size = Vector2.zero;
+            string reason;
             try
             {
-                if (hwnd == IntPtr.Zero || !IsWindow(hwnd))
+                result = ReadWindow(out offset, out size, out reason);
+                // a window that is gone, or one that isn't the main window: look again (at most once a second), then read again
+                if (result == Read.Hard && Time.realtimeSinceStartup >= nextFind)
                 {
-                    if (Time.realtimeSinceStartup >= nextFind)
-                    {
-                        nextFind = Time.realtimeSinceStartup + FindRetrySeconds;
-                        FindWindow();
-                    }
-
-                    if (hwnd == IntPtr.Zero)
-                    {
-                        Fail("KSP's main window was not found");
-                        return;
-                    }
+                    nextFind = Time.realtimeSinceStartup + FindRetrySeconds;
+                    FindWindow();
+                    result = ReadWindow(out offset, out size, out reason);
                 }
-
-                int primaryHeight = Display.displays[0].systemHeight;
-                var p = new POINT();
-                if (!GetClientRect(hwnd, out RECT c) || !ClientToScreen(hwnd, ref p))
-                {
-                    Fail("GetClientRect or ClientToScreen failed");
-                    return;
-                }
-
-                int w = c.Right - c.Left, h = c.Bottom - c.Top;
-                if (w <= 0 || h <= 0 || primaryHeight <= 0)
-                {
-                    Fail($"the client rect is {w}x{h} (minimised?), the primary monitor is {primaryHeight} high");
-                    return;
-                }
-
-                Offset = new Vector2(p.X, primaryHeight - (p.Y + h));
-                ClientSize = new Vector2(w, h);
-                Ok = true;
-                FailReason = null;
             }
             catch (Exception e)
             {
-                Fail($"{e.GetType().Name}: {e.Message}");
+                result = Read.Hard;
+                reason = $"{e.GetType().Name}: {e.Message}";
+            }
+
+            switch (result)
+            {
+                case Read.Good:
+                    Offset = offset;
+                    ClientSize = size;
+                    Ok = true;
+                    NeedsFallback = false;
+                    failFrames = 0;
+                    FailReason = null;
+                    lastReason = null;
+                    break;
+                case Read.Transient:
+                    // keep the last good offset; never counts toward the fallback
+                    FailReason = reason;
+                    Report(reason, false);
+                    break;
+                default:
+                    if (failFrames == 0) failSince = Time.realtimeSinceStartup;
+                    failFrames++;
+                    FailReason = reason;
+                    Report(reason, true);
+                    if (failFrames >= FallbackFrames && Time.realtimeSinceStartup - failSince >= FallbackSeconds)
+                    {
+                        // persistent: the offset is no longer trustworthy, and SideView falls back
+                        NeedsFallback = true;
+                        Ok = false;
+                        Offset = Vector2.zero;
+                        ClientSize = Vector2.zero;
+                    }
+
+                    break;
             }
         }
 
-        void Fail(string reason)
+        void Report(string reason, bool warning)
         {
-            Ok = false;
-            Offset = Vector2.zero;
-            ClientSize = Vector2.zero;
-            FailReason = reason;
-            if (reason != lastReason)
-            {
-                lastReason = reason;
-                Debug.LogWarning("[SideView] pointer offset: " + reason);
-            }
+            if (reason == lastReason) return;
+            lastReason = reason;
+            if (warning) Debug.LogWarning("[SideView] pointer offset: " + reason);
+            else Debug.Log("[SideView] pointer offset: " + reason + " (the last offset is kept)");
         }
 
         /// <summary>The corrected position for a raw <c>Input.mousePosition</c>.</summary>
@@ -167,10 +256,44 @@ namespace SideView
     {
         MainWindowPointer source;
 
+        // Reentrancy: if another override wraps this one while this one wraps it, a call would go round for ever (and a stack
+        // overflow kills the game). A call that arrives while one is running answers from the default BaseInput.
+        bool busy;
+
         /// <summary>The source this one reads from, null for uGUI's default input.</summary>
         public BaseInput Inner { get; private set; }
 
-        BaseInput In => Inner != null && Inner != this ? Inner : null;
+        // the inner source to use now, or null (the default input) when there is none or a call is already running
+        bool Enter(out BaseInput inner)
+        {
+            if (busy)
+            {
+                inner = null;
+                return false;
+            }
+
+            busy = true;
+            inner = Inner != null && Inner != this ? Inner : null;
+            return true;
+        }
+
+        void Leave(bool entered)
+        {
+            if (entered) busy = false;
+        }
+
+        // true when walking the overrides we can see (ours expose Inner) from start gets to target
+        static bool Reaches(BaseInput start, OffsetBaseInput target)
+        {
+            BaseInput b = start;
+            for (int depth = 0; depth < 8 && b is OffsetBaseInput o; depth++)
+            {
+                if (o == target) return true;
+                b = o.Inner;
+            }
+
+            return false;
+        }
 
         public static OffsetBaseInput EnsureInstalled(MainWindowPointer pointer)
         {
@@ -183,43 +306,157 @@ namespace SideView
             ours.source = pointer;
             BaseInput current = module.inputOverride;
             if (current == ours) return ours;
+            // an override whose visible chain already leads to ours (another copy of SideView wrapping us): don't wrap it back
+            if (Reaches(current, ours)) return ours;
             ours.Inner = current is OffsetBaseInput ? null : current;
             module.inputOverride = ours;
             return ours;
         }
 
-        public override Vector2 mousePosition => source != null ? source.Correct(In != null ? In.mousePosition : base.mousePosition) : (In != null ? In.mousePosition : base.mousePosition);
-        public override string compositionString => In != null ? In.compositionString : base.compositionString;
+        public override Vector2 mousePosition
+        {
+            get
+            {
+                bool e = Enter(out BaseInput i);
+                try
+                {
+                    Vector2 raw = i != null ? i.mousePosition : base.mousePosition;
+                    return e && source != null ? source.Correct(raw) : raw;
+                }
+                finally { Leave(e); }
+            }
+        }
+
+        public override string compositionString
+        {
+            get
+            {
+                bool e = Enter(out BaseInput i);
+                try { return i != null ? i.compositionString : base.compositionString; }
+                finally { Leave(e); }
+            }
+        }
 
         public override IMECompositionMode imeCompositionMode
         {
-            get => In != null ? In.imeCompositionMode : base.imeCompositionMode;
+            get
+            {
+                bool e = Enter(out BaseInput i);
+                try { return i != null ? i.imeCompositionMode : base.imeCompositionMode; }
+                finally { Leave(e); }
+            }
             set
             {
-                if (In != null) In.imeCompositionMode = value;
-                else base.imeCompositionMode = value;
+                bool e = Enter(out BaseInput i);
+                try
+                {
+                    if (i != null) i.imeCompositionMode = value;
+                    else base.imeCompositionMode = value;
+                }
+                finally { Leave(e); }
             }
         }
 
         public override Vector2 compositionCursorPos
         {
-            get => In != null ? In.compositionCursorPos : base.compositionCursorPos;
+            get
+            {
+                bool e = Enter(out BaseInput i);
+                try { return i != null ? i.compositionCursorPos : base.compositionCursorPos; }
+                finally { Leave(e); }
+            }
             set
             {
-                if (In != null) In.compositionCursorPos = value;
-                else base.compositionCursorPos = value;
+                bool e = Enter(out BaseInput i);
+                try
+                {
+                    if (i != null) i.compositionCursorPos = value;
+                    else base.compositionCursorPos = value;
+                }
+                finally { Leave(e); }
             }
         }
 
-        public override bool mousePresent => In != null ? In.mousePresent : base.mousePresent;
-        public override Vector2 mouseScrollDelta => In != null ? In.mouseScrollDelta : base.mouseScrollDelta;
-        public override bool touchSupported => In != null ? In.touchSupported : base.touchSupported;
-        public override int touchCount => In != null ? In.touchCount : base.touchCount;
-        public override Touch GetTouch(int index) => In != null ? In.GetTouch(index) : base.GetTouch(index);
-        public override bool GetMouseButtonDown(int button) => In != null ? In.GetMouseButtonDown(button) : base.GetMouseButtonDown(button);
-        public override bool GetMouseButtonUp(int button) => In != null ? In.GetMouseButtonUp(button) : base.GetMouseButtonUp(button);
-        public override bool GetMouseButton(int button) => In != null ? In.GetMouseButton(button) : base.GetMouseButton(button);
-        public override float GetAxisRaw(string axisName) => In != null ? In.GetAxisRaw(axisName) : base.GetAxisRaw(axisName);
-        public override bool GetButtonDown(string buttonName) => In != null ? In.GetButtonDown(buttonName) : base.GetButtonDown(buttonName);
+        public override bool mousePresent
+        {
+            get
+            {
+                bool e = Enter(out BaseInput i);
+                try { return i != null ? i.mousePresent : base.mousePresent; }
+                finally { Leave(e); }
+            }
+        }
+
+        public override Vector2 mouseScrollDelta
+        {
+            get
+            {
+                bool e = Enter(out BaseInput i);
+                try { return i != null ? i.mouseScrollDelta : base.mouseScrollDelta; }
+                finally { Leave(e); }
+            }
+        }
+
+        public override bool touchSupported
+        {
+            get
+            {
+                bool e = Enter(out BaseInput i);
+                try { return i != null ? i.touchSupported : base.touchSupported; }
+                finally { Leave(e); }
+            }
+        }
+
+        public override int touchCount
+        {
+            get
+            {
+                bool e = Enter(out BaseInput i);
+                try { return i != null ? i.touchCount : base.touchCount; }
+                finally { Leave(e); }
+            }
+        }
+
+        public override Touch GetTouch(int index)
+        {
+            bool e = Enter(out BaseInput i);
+            try { return i != null ? i.GetTouch(index) : base.GetTouch(index); }
+            finally { Leave(e); }
+        }
+
+        public override bool GetMouseButtonDown(int button)
+        {
+            bool e = Enter(out BaseInput i);
+            try { return i != null ? i.GetMouseButtonDown(button) : base.GetMouseButtonDown(button); }
+            finally { Leave(e); }
+        }
+
+        public override bool GetMouseButtonUp(int button)
+        {
+            bool e = Enter(out BaseInput i);
+            try { return i != null ? i.GetMouseButtonUp(button) : base.GetMouseButtonUp(button); }
+            finally { Leave(e); }
+        }
+
+        public override bool GetMouseButton(int button)
+        {
+            bool e = Enter(out BaseInput i);
+            try { return i != null ? i.GetMouseButton(button) : base.GetMouseButton(button); }
+            finally { Leave(e); }
+        }
+
+        public override float GetAxisRaw(string axisName)
+        {
+            bool e = Enter(out BaseInput i);
+            try { return i != null ? i.GetAxisRaw(axisName) : base.GetAxisRaw(axisName); }
+            finally { Leave(e); }
+        }
+
+        public override bool GetButtonDown(string buttonName)
+        {
+            bool e = Enter(out BaseInput i);
+            try { return i != null ? i.GetButtonDown(buttonName) : base.GetButtonDown(buttonName); }
+            finally { Leave(e); }
+        }
     }
 }

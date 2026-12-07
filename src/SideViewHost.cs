@@ -107,7 +107,7 @@ namespace SideView
             Canvases?.RefreshScale();
             pointer.Refresh();
             OffsetBaseInput.EnsureInstalled(pointer);
-            if (pointer.Ok) return;
+            if (!pointer.NeedsFallback) return; // the offset path, or a transient failure of it (minimised): the main window is left alone
             int scene = SceneManager.GetActiveScene().handle;
             if (scene != mainWindowScene)
             {
@@ -156,8 +156,11 @@ namespace SideView
         /// </summary>
         public bool OffsetPathActive => Active && pointer.Ok;
 
-        /// <summary>True while the main window can't be read and SideView keeps it borderless fullscreen instead.</summary>
-        public bool MainWindowFallbackActive => Active && !pointer.Ok;
+        /// <summary>
+        ///     True when the main window could not be read for a persistent time (never found, failing reads, a window that isn't
+        ///     the main one: 10 frames and 2 s) and SideView keeps it borderless fullscreen instead. A minimised window is not one.
+        /// </summary>
+        public bool MainWindowFallbackActive => Active && pointer.NeedsFallback;
 
         /// <summary>Why the offset path is not in use (null while it is, or while inactive).</summary>
         public string OffsetFailReason => Active ? pointer.FailReason : null;
@@ -167,6 +170,7 @@ namespace SideView
         {
             get
             {
+                if (!Active) return Vector2.zero;
                 pointer.Refresh();
                 return pointer.Offset;
             }
