@@ -84,6 +84,31 @@ namespace SideView
             }
         }
 
+        // With the real mouse, clicks on the extra window land right only while KSP's main window is borderless fullscreen over
+        // the primary monitor (Spike 227): Input.mousePosition counts from the main window's client corner, RelativeMouseAt from
+        // the monitor's. KSP applies its own saved resolution after startup, so this compares every frame and changes the
+        // window at most once a second. It never touches settings.cfg or GameSettings.
+        void Update()
+        {
+            if (!Active || Time.realtimeSinceStartup < nextWindowCheck) return;
+            Display main = Display.displays[0];
+            int w = main.systemWidth, h = main.systemHeight;
+            if (w <= 0 || h <= 0) return;
+            if (Screen.fullScreenMode == FullScreenMode.FullScreenWindow && Screen.width == w && Screen.height == h) return;
+            string before = $"{Screen.width}x{Screen.height} {Screen.fullScreenMode}";
+            if (before != lastLoggedChange)
+            {
+                Debug.Log($"[SideView] main window {before} -> {w}x{h} {FullScreenMode.FullScreenWindow}");
+                lastLoggedChange = before;
+            }
+
+            Screen.SetResolution(w, h, FullScreenMode.FullScreenWindow);
+            nextWindowCheck = Time.realtimeSinceStartup + 1f;
+        }
+
+        float nextWindowCheck;
+        string lastLoggedChange;
+
         void Deactivate(string reason)
         {
             InactiveReason = reason;

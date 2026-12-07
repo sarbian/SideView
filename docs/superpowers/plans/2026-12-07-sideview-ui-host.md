@@ -14,7 +14,7 @@
 
 - Windows only: `Application.platform == RuntimePlatform.WindowsPlayer`, checked before any `Activate()`; elsewhere log once and stay inactive.
 - No P/Invoke, no Win32, no OS-specific call. `Display.SetParams` is the only Windows-only API used.
-- Borderless window only. SideView never restores or changes KSP's main window.
+- Borderless window only. SideView keeps KSP's main window borderless fullscreen on the primary monitor while it is active (Spike 227 J1723/J1732), and the settings window (Task 6) must say so.
 - No dependency on KodeKit, MechJeb or any other mod. SideView logs as `[SideView]`.
 - The client file uses only .NET, Unity and KSP types, never a SideView type; every call returns null/false/default and never throws when SideView is missing, inactive or older than the client.
 - Settings file: `GameData/SideView/PluginData/settings.cfg`, keys `enabled` (default true), `monitor` (default 1), `width`, `height`, `x`, `y` (relative to that monitor; defaults: the whole monitor, 0, 0), `clearColor`.
