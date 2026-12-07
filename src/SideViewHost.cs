@@ -33,6 +33,9 @@ namespace SideView
 
         internal Settings Settings { get; private set; } = new Settings();
 
+        /// <summary>The mods' canvases, null while inactive.</summary>
+        internal CanvasRegistry Canvases { get; private set; }
+
         void Awake()
         {
             if (Instance != null)
@@ -76,11 +79,14 @@ namespace SideView
                 Active = true;
                 ApplyWindow(Settings.Width, Settings.Height, Settings.X, Settings.Y);
                 AddClearCamera(monitor);
+                Canvases = new CanvasRegistry(monitor);
                 Debug.Log($"[SideView] window open on display {monitor} ({display.systemWidth}x{display.systemHeight})");
             }
             catch (Exception e)
             {
                 Active = false;
+                DisplayIndex = -1;
+                Canvases = null;
                 Deactivate($"the window could not be opened: {e.Message}");
             }
         }
@@ -94,6 +100,7 @@ namespace SideView
         void Update()
         {
             if (!Active) return;
+            Canvases?.RefreshScale();
             int scene = SceneManager.GetActiveScene().handle;
             if (scene != mainWindowScene)
             {
