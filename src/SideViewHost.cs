@@ -1,4 +1,7 @@
+using System;
+using System.Diagnostics;
 using UnityEngine;
+using Debug = UnityEngine.Debug;
 
 namespace SideView
 {
@@ -24,6 +27,9 @@ namespace SideView
         /// <summary>Why the window is not open, null while it is.</summary>
         public string InactiveReason { get; private set; }
 
+        /// <summary><c>Stopwatch.GetTimestamp()</c> taken just before settings.cfg was read (0 if it was not).</summary>
+        public long SettingsReadTimestamp { get; private set; }
+
         internal Settings Settings { get; private set; } = new Settings();
 
         void Awake()
@@ -44,7 +50,9 @@ namespace SideView
                 return;
             }
 
+            SettingsReadTimestamp = Stopwatch.GetTimestamp();
             Settings = Settings.Load();
+            Debug.Log($"[SideView] settings read at frame {Time.frameCount}");
             if (!Settings.Enabled)
             {
                 Deactivate("disabled in settings.cfg (enabled = false)");
@@ -58,13 +66,22 @@ namespace SideView
                 return;
             }
 
-            Display display = Display.displays[monitor];
-            display.Activate();
-            DisplayIndex = monitor;
-            Active = true;
-            ApplyWindow(Settings.Width, Settings.Height, Settings.X, Settings.Y);
-            AddClearCamera(monitor);
-            Debug.Log($"[SideView] window open on display {monitor} ({display.systemWidth}x{display.systemHeight})");
+            // never throws at startup: whatever Unity does with the display, the game goes on without the window
+            try
+            {
+                Display display = Display.displays[monitor];
+                display.Activate();
+                DisplayIndex = monitor;
+                Active = true;
+                ApplyWindow(Settings.Width, Settings.Height, Settings.X, Settings.Y);
+                AddClearCamera(monitor);
+                Debug.Log($"[SideView] window open on display {monitor} ({display.systemWidth}x{display.systemHeight})");
+            }
+            catch (Exception e)
+            {
+                Active = false;
+                Deactivate($"the window could not be opened: {e.Message}");
+            }
         }
 
         void Deactivate(string reason)
@@ -81,6 +98,12 @@ namespace SideView
         {
             if (!Active) return;
             Display display = Display.displays[DisplayIndex];
+            if (display.systemWidth <= 0 || display.systemHeight <= 0)
+            {
+                Debug.LogWarning($"[SideView] display {DisplayIndex} reports a size of {display.systemWidth}x{display.systemHeight}: the window is left as it is");
+                return;
+            }
+
             Settings.Clamp(ref width, ref height, ref x, ref y, display.systemWidth, display.systemHeight);
             display.SetParams(width, height, x, y);
             Settings.Width = width;
