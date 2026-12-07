@@ -102,6 +102,18 @@ namespace SideView
             Clamp(ref Width, ref Height, ref X, ref Y, monitorWidth, monitorHeight);
         }
 
+        /// <summary>
+        ///     The part of the clamp that needs no monitor: size and position never below 0, the lowest value <see cref="Load" />
+        ///     accepts (a size of 0 means the whole monitor).
+        /// </summary>
+        public void NonNegative()
+        {
+            Width = Math.Max(0, Width);
+            Height = Math.Max(0, Height);
+            X = Math.Max(0, X);
+            Y = Math.Max(0, Y);
+        }
+
         public static void Clamp(ref int width, ref int height, ref int x, ref int y, int monitorWidth, int monitorHeight)
         {
             if (width <= 0 || width > monitorWidth) width = monitorWidth;

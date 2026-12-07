@@ -213,16 +213,17 @@ namespace SideView
 
         /// <summary>
         ///     Sets the window's size and position (pixels, from its monitor's origin). The window is clamped into its monitor,
-        ///     and the settings keep the clamped values. Does nothing while inactive.
+        ///     and the settings keep the clamped values. Does nothing while inactive or when the display reports no size: true
+        ///     when the window was set.
         /// </summary>
-        public void ApplyWindow(int width, int height, int x, int y)
+        public bool ApplyWindow(int width, int height, int x, int y)
         {
-            if (!Active) return;
+            if (!Active) return false;
             Display display = Display.displays[DisplayIndex];
             if (display.systemWidth <= 0 || display.systemHeight <= 0)
             {
                 Debug.LogWarning($"[SideView] display {DisplayIndex} reports a size of {display.systemWidth}x{display.systemHeight}: the window is left as it is");
-                return;
+                return false;
             }
 
             Settings.Clamp(ref width, ref height, ref x, ref y, display.systemWidth, display.systemHeight);
@@ -231,6 +232,7 @@ namespace SideView
             Settings.Height = height;
             Settings.X = x;
             Settings.Y = y;
+            return true;
         }
 
         // Without a camera the empty window shows garbage. It only clears: mods' canvases are overlay canvases.

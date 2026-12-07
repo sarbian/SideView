@@ -59,6 +59,7 @@ namespace SideView
             if (host == null)
             {
                 Debug.LogWarning("[SideView] settings window: SideView's host is not running");
+                SideViewButtons.LauncherButton?.SetFalse(false); // no dialog: the launcher button must not stay pressed
                 return;
             }
 
@@ -175,8 +176,9 @@ namespace SideView
             int x = ReadField(2, s.X, "X", ref problem);
             int y = ReadField(3, s.Y, "Y", ref problem);
 
+            bool applied = true;
             if (host.Active)
-                host.ApplyWindow(w, h, x, y);
+                applied = host.ApplyWindow(w, h, x, y);
             else
             {
                 // no window to move: the settings get the same clamp, against the chosen monitor if it exists
@@ -186,13 +188,15 @@ namespace SideView
                 s.Y = y;
                 if (monitor >= 1 && monitor < Display.displays.Length && Display.displays[monitor].systemWidth > 0 && Display.displays[monitor].systemHeight > 0)
                     s.ClampToMonitor(Display.displays[monitor].systemWidth, Display.displays[monitor].systemHeight);
+                else
+                    s.NonNegative(); // no monitor size to clamp to: still never write what Settings.Load rejects
             }
 
             SetField(0, s.Width);
             SetField(1, s.Height);
             SetField(2, s.X);
             SetField(3, s.Y);
-            status = problem + (host.Active ? $"Applied: {s.Width}x{s.Height} at {s.X},{s.Y}." : $"Window not open: {s.Width}x{s.Height} at {s.X},{s.Y} kept for the next start.");
+            status = problem + (host.Active && !applied ? "Nothing changed: the display reports no size." : host.Active ? $"Applied:{s.Width}x{s.Height} at {s.X},{s.Y}." : $"Window not open: {s.Width}x{s.Height} at {s.X},{s.Y} kept for the next start.");
         }
 
         /// <summary>Applies the fields, then writes Enabled, the monitor and the window to <c>settings.cfg</c>.</summary>
@@ -200,6 +204,13 @@ namespace SideView
         {
             SideViewHost host = SideViewHost.Instance;
             if (host == null) return;
+            if (host.SettingsReadTimestamp == 0)
+            {
+                // the settings were never read (not Windows): saving would replace the user's file with defaults
+                status = "Settings were not loaded on this platform: not saved, settings.cfg is left as it is.";
+                return;
+            }
+
             Apply();
             Settings s = host.Settings;
             s.Enabled = enabled;
