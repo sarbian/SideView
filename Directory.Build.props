@@ -1,0 +1,22 @@
+<Project>
+
+  <!--
+    Same convention as MechJeb2: defaults to the standard Steam install.
+    Override with Directory.Build.props.user (gitignored):
+
+      <Project>
+        <PropertyGroup>
+          <KspDir>D:\KSP\KSP_Dev</KspDir>
+        </PropertyGroup>
+      </Project>
+  -->
+  <Import Project="Directory.Build.props.user" Condition="Exists('Directory.Build.props.user')"/>
+
+  <PropertyGroup Condition="'$(KspDir)' == ''">
+    <KspDir Condition="'$(OS)' == 'Windows_NT'">$([System.Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))\Steam\steamapps\common\Kerbal Space Program</KspDir>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(KspData)' == ''">
+    <KspData>$(KspDir)\KSP_x64_Data</KspData>
+  </PropertyGroup>
+</Project>

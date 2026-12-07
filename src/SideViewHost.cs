@@ -1,0 +1,105 @@
+using UnityEngine;
+
+namespace SideView
+{
+    /// <summary>
+    ///     Opens SideView's borderless extra window at game start: <c>Display.displays[monitor].Activate()</c>, sized and placed
+    ///     from the settings, and a camera that clears it. Windows only (on the Mac <c>Activate()</c> crashed KSP), checked
+    ///     before any <c>Activate()</c>. When it can't or shouldn't open the window it stays inactive and says why once, in
+    ///     <see cref="InactiveReason" /> and the log.
+    /// </summary>
+    [KSPAddon(KSPAddon.Startup.Instantly, true)]
+    public sealed class SideViewHost : MonoBehaviour
+    {
+        Camera clearCamera;
+
+        public static SideViewHost Instance { get; private set; }
+
+        /// <summary>True once the extra display is activated.</summary>
+        public bool Active { get; private set; }
+
+        /// <summary>The Unity display index of the extra window, -1 while inactive.</summary>
+        public int DisplayIndex { get; private set; } = -1;
+
+        /// <summary>Why the window is not open, null while it is.</summary>
+        public string InactiveReason { get; private set; }
+
+        internal Settings Settings { get; private set; } = new Settings();
+
+        void Awake()
+        {
+            if (Instance != null)
+            {
+                Destroy(gameObject);
+                return;
+            }
+
+            Instance = this;
+            DontDestroyOnLoad(gameObject);
+
+            // before any Activate(): on the Mac it crashed KSP
+            if (Application.platform != RuntimePlatform.WindowsPlayer)
+            {
+                Deactivate($"the platform is {Application.platform}, SideView only runs on Windows");
+                return;
+            }
+
+            Settings = Settings.Load();
+            if (!Settings.Enabled)
+            {
+                Deactivate("disabled in settings.cfg (enabled = false)");
+                return;
+            }
+
+            int monitor = Settings.Monitor;
+            if (monitor < 1 || monitor >= Display.displays.Length)
+            {
+                Deactivate($"monitor {monitor} is not an extra display (Unity sees {Display.displays.Length} display(s), the extra ones are 1 to {Display.displays.Length - 1})");
+                return;
+            }
+
+            Display display = Display.displays[monitor];
+            display.Activate();
+            DisplayIndex = monitor;
+            Active = true;
+            ApplyWindow(Settings.Width, Settings.Height, Settings.X, Settings.Y);
+            AddClearCamera(monitor);
+            Debug.Log($"[SideView] window open on display {monitor} ({display.systemWidth}x{display.systemHeight})");
+        }
+
+        void Deactivate(string reason)
+        {
+            InactiveReason = reason;
+            Debug.Log("[SideView] inactive: " + reason);
+        }
+
+        /// <summary>
+        ///     Sets the window's size and position (pixels, from its monitor's origin). The window is clamped into its monitor,
+        ///     and the settings keep the clamped values. Does nothing while inactive.
+        /// </summary>
+        public void ApplyWindow(int width, int height, int x, int y)
+        {
+            if (!Active) return;
+            Display display = Display.displays[DisplayIndex];
+            Settings.Clamp(ref width, ref height, ref x, ref y, display.systemWidth, display.systemHeight);
+            display.SetParams(width, height, x, y);
+            Settings.Width = width;
+            Settings.Height = height;
+            Settings.X = x;
+            Settings.Y = y;
+        }
+
+        // Without a camera the empty window shows garbage. It only clears: mods' canvases are overlay canvases.
+        void AddClearCamera(int monitor)
+        {
+            var go = new GameObject("SideView.ClearCamera");
+            DontDestroyOnLoad(go);
+            clearCamera = go.AddComponent<Camera>();
+            clearCamera.targetDisplay = monitor;
+            clearCamera.clearFlags = CameraClearFlags.SolidColor;
+            clearCamera.backgroundColor = Settings.ClearColor;
+            clearCamera.cullingMask = 0;
+            clearCamera.depth = -100f;
+        }
+    }
+}
