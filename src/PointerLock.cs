@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using Debug = UnityEngine.Debug;
 
 namespace SideView
@@ -77,24 +76,25 @@ namespace SideView
         void Awake()
         {
             GameEvents.onGameSceneLoadRequested.Add(OnSceneLoadRequested);
-            SceneManager.sceneLoaded += OnSceneLoaded;
+            GameEvents.onLevelWasLoadedGUIReady.Add(OnSceneReady);
         }
 
         void OnDestroy()
         {
             GameEvents.onGameSceneLoadRequested.Remove(OnSceneLoadRequested);
-            SceneManager.sceneLoaded -= OnSceneLoaded;
+            GameEvents.onLevelWasLoadedGUIReady.Remove(OnSceneReady);
             RemoveLock();
         }
 
-        // the pointer is still over the window while the next scene loads: the lock stays off until it is loaded
+        // the pointer is still over the window while the next scene loads: the lock stays off until KSP reports it ready (or 30 s)
         void OnSceneLoadRequested(GameScenes scene)
         {
             suppressedUntil = Time.realtimeSinceStartup + SuppressSeconds;
             RemoveLock();
         }
 
-        void OnSceneLoaded(Scene scene, LoadSceneMode mode) => suppressedUntil = 0f;
+        // KSP fires it once, when the requested scene is ready (Unity's sceneLoaded also fires for intermediate scenes)
+        void OnSceneReady(GameScenes scene) => suppressedUntil = 0f;
 
         // The lock is removed at the focus-loss event and recomputed from the pointer on the next frame, so it can come back
         // while the stale pointer is still over the window. It is deliberately not gated on the focus: clicking SideView's own
