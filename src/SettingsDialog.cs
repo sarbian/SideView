@@ -196,7 +196,7 @@ namespace SideView
             SetField(1, s.Height);
             SetField(2, s.X);
             SetField(3, s.Y);
-            status = problem + (host.Active && !applied ? "Nothing changed: the display reports no size." : host.Active ? $"Applied:{s.Width}x{s.Height} at {s.X},{s.Y}." : $"Window not open: {s.Width}x{s.Height} at {s.X},{s.Y} kept for the next start.");
+            status = problem + (host.Active && !applied ? "Nothing changed: the display reports no size." : host.Active ? $"Applied: {s.Width}x{s.Height} at {s.X},{s.Y}." : $"Window not open: {s.Width}x{s.Height} at {s.X},{s.Y} kept for the next start.");
         }
 
         /// <summary>Applies the fields, then writes Enabled, the monitor and the window to <c>settings.cfg</c>.</summary>
