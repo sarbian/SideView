@@ -214,8 +214,13 @@ internal static class SideViewClient
 
     static T Make<T>(Type api, string name) where T : class
     {
-        MethodInfo method = api.GetMethod(name, BindingFlags.Public | BindingFlags.Static);
-        if (method == null) throw new MissingMethodException(ApiTypeName, name);
+        // by exact signature (the delegate's), never by name alone: a later overload must not make the lookup ambiguous
+        MethodInfo invoke = typeof(T).GetMethod("Invoke");
+        ParameterInfo[] parameters = invoke.GetParameters();
+        var types = new Type[parameters.Length];
+        for (int i = 0; i < types.Length; i++) types[i] = parameters[i].ParameterType;
+        MethodInfo method = api.GetMethod(name, BindingFlags.Public | BindingFlags.Static, null, types, null);
+        if (method == null || method.ReturnType != invoke.ReturnType) throw new MissingMethodException(ApiTypeName, name);
         return (T)(object)Delegate.CreateDelegate(typeof(T), method);
     }
 

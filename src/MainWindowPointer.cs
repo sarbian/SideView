@@ -122,6 +122,12 @@ namespace SideView
         Read ReadWindow(out Vector2 offset, out Vector2 size, out string reason)
         {
             offset = size = Vector2.zero;
+            if (ForceReadFailure)
+            {
+                reason = "the window read is forced to fail (test hook)";
+                return Read.Hard;
+            }
+
             if (hwnd == IntPtr.Zero || !IsWindow(hwnd))
             {
                 reason = lookupError ?? "KSP's main window was not found";
@@ -205,7 +211,10 @@ namespace SideView
                     lastReason = null;
                     break;
                 case Read.Transient:
-                    // keep the last good offset; never counts toward the fallback
+                    // keep the last good offset; never counts toward the fallback, and a minimise in the middle of hard failures
+                    // restarts their count (hard, long minimise, hard must not fall back at once)
+                    failFrames = 0;
+                    failSince = Time.realtimeSinceStartup;
                     FailReason = reason;
                     Report(reason, false);
                     break;
@@ -241,8 +250,19 @@ namespace SideView
             Refresh();
             if (!Ok) return raw;
             bool onMain = raw.x >= 0 && raw.x < ClientSize.x && raw.y >= 0 && raw.y < ClientSize.y;
-            return onMain ? raw : raw + Offset;
+            if (onMain) return raw;
+            // outside the main window: the corrected position only when it is on the extra display. A drag that leaves the window
+            // over the main monitor, or a pointer over the desktop beside it, stays raw (adding the offset would jump the drag by
+            // the whole offset, or map the pointer back inside the main screen).
+            Vector2 c = raw + Offset;
+            return (int)Display.RelativeMouseAt(new Vector3(c.x, c.y, 0)).z == ExtraDisplay ? c : raw;
         }
+
+        /// <summary>The Unity display index of SideView's window (-1 until it is set: no correction).</summary>
+        public int ExtraDisplay { get; set; } = -1;
+
+        /// <summary>Test hook: makes every window read fail (a hard failure), so the fallback can be tested. Never set by SideView.</summary>
+        internal static bool ForceReadFailure;
     }
 
     /// <summary>

@@ -44,6 +44,20 @@ namespace SideView
             }
         }
 
+        /// <summary>
+        ///     Empty while the pointer is corrected from the main window's client rect (the normal path); while SideView can't read
+        ///     that window and keeps it borderless fullscreen instead, the line that says so and why.
+        /// </summary>
+        public static string FallbackNote
+        {
+            get
+            {
+                SideViewHost host = SideViewHost.Instance;
+                if (host == null || !host.MainWindowFallbackActive) return "";
+                return $"KSP's main window could not be read ({host.OffsetFailReason ?? "unknown"}): SideView keeps it borderless fullscreen on display 0.";
+            }
+        }
+
         /// <summary>The monitor in the draft (what Save would write).</summary>
         public static int DraftMonitor => monitor;
 
@@ -69,10 +83,15 @@ namespace SideView
             monitor = s.Monitor;
             status = "";
 
+            // the fallback line is only there while the fallback is in use (SideView then keeps KSP's main window borderless fullscreen)
+            var fallbackRow = new DialogGUILabel(() => FallbackNote, 380f, 48f);
+            fallbackRow.OptionEnabledCondition = () => !string.IsNullOrEmpty(FallbackNote);
+            var enabledRow = new DialogGUIToggle(() => enabled, "Enabled", b => enabled = b, 380f, 24f);
             var rows = new System.Collections.Generic.List<DialogGUIBase>
             {
                 new DialogGUILabel(() => host.Active ? $"Window open on display {host.DisplayIndex}." : $"Not open: {host.InactiveReason ?? "-"}", 380f, 36f),
-                new DialogGUIToggle(() => enabled, "Enabled", b => enabled = b, 380f, 24f),
+                fallbackRow,
+                enabledRow,
                 new DialogGUILabel("Monitor (Unity display):", 380f, 22f)
             };
             monitorToggles.Clear();
@@ -116,7 +135,8 @@ namespace SideView
             Name(apply, "SideViewApply");
             Name(save, "SideViewSave");
             Name(close, "SideViewClose");
-            Name(rows[1], "SideViewEnabled");
+            Name(enabledRow, "SideViewEnabled");
+            Name(fallbackRow, "SideViewFallbackNote");
             Name(rows[rows.Count - 3], "SideViewRestartNote");
             Name(rows[rows.Count - 4], "SideViewNote");
         }

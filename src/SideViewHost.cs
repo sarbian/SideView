@@ -82,6 +82,7 @@ namespace SideView
             try
             {
                 Display display = Display.displays[monitor];
+                pointer.ExtraDisplay = monitor;
                 pointer.FindWindow(); // before Activate(): the extra window doesn't exist yet
                 display.Activate();
                 DisplayIndex = monitor;
@@ -112,9 +113,9 @@ namespace SideView
         void Update()
         {
             if (!Active) return;
-            Canvases?.RefreshScale();
             pointer.Refresh();
             OffsetBaseInput.EnsureInstalled(pointer);
+            Canvases?.RefreshScale(); // after the pointer work: a canvas that misbehaves must not keep the pointer from being corrected
             if (!pointer.NeedsFallback) return; // the offset path, or a transient failure of it (minimised): the main window is left alone
             int scene = SceneManager.GetActiveScene().handle;
             if (scene != mainWindowScene)
