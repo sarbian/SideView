@@ -92,7 +92,7 @@ namespace SideView
             {
                 Display display = Display.displays[monitor];
                 pointer.ExtraDisplay = monitor;
-                pointer.FindWindow(); // before Activate(): the extra window doesn't exist yet
+                pointer.CheckScaling = !Unity6;
                 display.Activate();
                 DisplayIndex = monitor;
                 Active = true;
@@ -101,7 +101,7 @@ namespace SideView
                 Canvases = new CanvasRegistry(monitor);
                 // after Activate(): the patches find the extra window. If they fail the window stays open (it can't be closed)
                 // and says why in the log and Unity6PointerStatus.
-                if (Unity6 && !Unity6Pointer.Install(monitor))
+                if (Unity6 && !Unity6Pointer.Install(monitor, pointer))
                     Debug.LogWarning("[SideView] the extra window is open but the pointer can't reach it: " + Unity6Pointer.Status);
                 gameObject.AddComponent<PointerLock>();
                 Debug.Log($"[SideView] window open on display {monitor} ({display.systemWidth}x{display.systemHeight}){(Unity6 ? ", Unity 6 pointer patches" : "")}");
@@ -117,8 +117,9 @@ namespace SideView
 
         // With the real mouse, Input.mousePosition counts from the main window's client corner and RelativeMouseAt (uGUI's
         // routing to the extra window) from the primary monitor's corner (Spike 227). The normal path corrects uGUI's pointer
-        // (MainWindowPointer, an input override chained to any other) and leaves the main window alone. Only when the main
-        // window or its client rect can't be read does it fall back to forcing the main window borderless fullscreen: KSP
+        // (MainWindowPointer, an input override chained to any other) and leaves the main window alone. Only when KSP is
+        // fullscreen at a scaled resolution (or the cursor can't be read) does it fall back to forcing the main window
+        // borderless fullscreen at the monitor's size: KSP
         // applies its own saved resolution after startup, so that compares every frame and changes the window at most once a
         // second, and gives up after MaxMainWindowTries changes in a scene (DPI scaling, KSP applying its own resolution again)
         // so it can't flicker for ever: it tries again after the next scene change. Display 0 is the main window's display.
@@ -129,7 +130,8 @@ namespace SideView
             if (Unity6)
             {
                 // the patches read Input.mousePosition in the main window's frame directly: no input override and no
-                // main-window fallback (it would not help them)
+                // main-window fallback (it would not help them). They take the main window's place from the same pointer sampling.
+                pointer.Refresh();
                 Canvases?.RefreshScale();
                 return;
             }
@@ -202,8 +204,9 @@ namespace SideView
         public bool OffsetPathActive => Active && !Unity6 && pointer.Ok;
 
         /// <summary>
-        ///     True when the main window could not be read for a persistent time (never found, failing reads, a window that isn't
-        ///     the main one: 10 frames and 2 s) and SideView keeps it borderless fullscreen instead. A minimised window is not one.
+        ///     True when the pointer could not be mapped for a persistent time (KSP fullscreen at a scaled resolution, or the cursor
+        ///     can't be read: 10 frames and 2 s) and SideView keeps it borderless fullscreen instead. Waiting for the first resting
+        ///     pointer is not one.
         /// </summary>
         public bool MainWindowFallbackActive => Active && !Unity6 && pointer.NeedsFallback;
 

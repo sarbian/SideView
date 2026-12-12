@@ -1,6 +1,4 @@
 using System;
-using System.Runtime.InteropServices;
-using System.Text;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using Debug = UnityEngine.Debug;
@@ -10,64 +8,64 @@ namespace SideView
     /// <summary>
     ///     The real <c>Input.mousePosition</c> is measured from the main window's client bottom-left, while
     ///     <c>Display.RelativeMouseAt</c> (so uGUI's routing to display 1) assumes the primary monitor's bottom-left (Spike 227
-    ///     J1723). This reads the main window's client rect each frame (user32 reads only: nothing writes to a window or sends
-    ///     input) and gives the offset between the two frames: dx = client left, dy = primary monitor height - client bottom
-    ///     (top-down desktop coordinates). A position outside the client rect gets the offset added; one inside is left alone.
+    ///     J1723). This learns where the main window's client area is on the desktop from the pointer itself: the same pointer
+    ///     read by Unity (<c>Input.mousePosition</c>, client frame, bottom-up) and by Windows (<c>GetCursorPos</c>, desktop,
+    ///     top-down) gives the client's top-left corner, with no window lookup. It gives the offset between the two frames:
+    ///     dx = client left, dy = primary monitor height - client bottom. A position outside the client rect gets the offset
+    ///     added; one inside is left alone.
+    ///     The two reads are only comparable while the pointer rests (Unity reads it at the frame's start), and Unity's may be
+    ///     stale while KSP is in the background, so a sample counts only when both have rested for a frame, and a new corner
+    ///     replaces a known one only when two samples at different pointer places agree on it. The first corner is taken from
+    ///     one resting sample while KSP has the focus.
     /// </summary>
     internal sealed class MainWindowPointer
     {
-        [StructLayout(LayoutKind.Sequential)]
-        struct RECT
-        {
-            public int Left, Top, Right, Bottom;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct POINT
-        {
-            public int X, Y;
-        }
-
-        delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
-
-        [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
-        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
-        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
-        [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder s, int n);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder s, int n);
-        [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT r);
-        [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref POINT p);
-
-        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
-
-        const float FindRetrySeconds = 1f;
-
         /// <summary>
-        ///     A hard failure (window not found, the reads fail, or a window that isn't the main one) must last this many frames and
-        ///     this many seconds before the fallback is wanted: a resize, a window switch or a lookup that needs a retry is not one.
+        ///     A hard failure (a scaled fullscreen main window, or the cursor can't be read) must last this many frames and this
+        ///     many seconds before the fallback is wanted.
         /// </summary>
         const int FallbackFrames = 10;
 
         const float FallbackSeconds = 2f;
 
-        IntPtr hwnd;
-        float nextFind;
+        // two samples must be at least this far apart (pixels, x + y) to confirm a new corner
+        const int ConfirmDistance = 4;
+
         int frame = -1;
         string lastReason;
         int failFrames;
         float failSince;
 
+        // the previous frame's reads, to tell a resting pointer
+        bool havePrevious;
+        Vector2 previousRaw;
+        Win32.POINT previousCursor;
+        int previousW, previousH;
+
+        // the known corner, and a candidate waiting for a second sample
+        bool haveCorner;
+        Vector2Int corner;
+        bool pending;
+        Vector2Int pendingCorner;
+        Win32.POINT pendingCursor;
+
+        /// <summary>False on Unity 6, whose display sizes don't describe the main window: no scaled-fullscreen check there.</summary>
+        public bool CheckScaling { get; set; } = true;
+
+        /// <summary>The main window's client top-left on the desktop (pixels, top-down); valid while <see cref="Ok" />.</summary>
+        public Vector2Int ClientTopLeft => corner;
+
         /// <summary>
-        ///     True while there is a good offset: the one read this frame, or the last good one kept through a transient failure
-        ///     (the window minimised, a zero-sized client rect) or a short hard one. The offset path is in use.
+        ///     True while there is a good offset: the main window's corner is known (learnt once the pointer rested) and no hard
+        ///     failure has lasted long enough for the fallback. The offset path is in use.
         /// </summary>
         public bool Ok { get; private set; }
 
         /// <summary>
         ///     True when hard failures have lasted <see cref="FallbackFrames" /> frames and <see cref="FallbackSeconds" /> seconds:
-        ///     the window was never found, or the reads or the window check keep failing. Only then does SideView fall back to
-        ///     forcing the main window fullscreen. A minimised window never causes it.
+        ///     KSP is fullscreen at a resolution other than its monitor's (one offset can't map a scaled pointer), or the cursor
+        ///     can't be read. Only then does SideView fall back to forcing the main window borderless fullscreen at the monitor's
+        ///     size. Waiting for the first resting pointer never causes it.
         /// </summary>
         public bool NeedsFallback { get; private set; }
 
@@ -80,36 +78,6 @@ namespace SideView
         /// <summary>Why the client rect can't be read now (null while it can).</summary>
         public string FailReason { get; private set; } = "not read yet";
 
-        /// <summary>Finds the main window: the process's visible UnityWndClass window that isn't a secondary display's.</summary>
-        public void FindWindow()
-        {
-            hwnd = IntPtr.Zero;
-            lookupError = null;
-            try
-            {
-                uint me = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
-                EnumWindows((h, _) =>
-                {
-                    GetWindowThreadProcessId(h, out uint pid);
-                    if (pid != me || !IsWindowVisible(h) || hwnd != IntPtr.Zero) return true;
-                    var cls = new StringBuilder(256);
-                    GetClassName(h, cls, cls.Capacity);
-                    if (cls.ToString() != "UnityWndClass") return true;
-                    var title = new StringBuilder(256);
-                    GetWindowText(h, title, title.Capacity);
-                    if (title.ToString().Contains("Secondary Display")) return true;
-                    hwnd = h;
-                    return true;
-                }, IntPtr.Zero);
-            }
-            catch (Exception e)
-            {
-                lookupError = $"the window lookup failed: {e.GetType().Name}: {e.Message}";
-            }
-        }
-
-        string lookupError;
-
         enum Read
         {
             Good,
@@ -117,9 +85,10 @@ namespace SideView
             Hard
         }
 
-        // one look at the window: its client rect, or why not. Transient: minimised, or no client area (alt-tab from exclusive
-        // fullscreen); the last good offset stays. Hard: no window, a failing call, or a window that isn't the main one.
-        Read ReadWindow(out Vector2 offset, out Vector2 size, out string reason)
+        // one sample of the pointer. Good: a corner is known (this frame's or the last one). Transient: none yet (the pointer
+        // hasn't rested since the start). Hard: the fullscreen main window is scaled (one offset can't map it), or the cursor
+        // can't be read.
+        Read Sample(out Vector2 offset, out Vector2 size, out string reason)
         {
             offset = size = Vector2.zero;
             if (ForceReadFailure)
@@ -128,53 +97,87 @@ namespace SideView
                 return Read.Hard;
             }
 
-            if (hwnd == IntPtr.Zero || !IsWindow(hwnd))
-            {
-                reason = lookupError ?? "KSP's main window was not found";
-                return Read.Hard;
-            }
-
-            if (IsIconic(hwnd))
-            {
-                reason = "the main window is minimised";
-                return Read.Transient;
-            }
-
+            int w = Screen.width, h = Screen.height;
             int primaryHeight = Display.displays[0].systemHeight;
-            var p = new POINT();
-            if (!GetClientRect(hwnd, out RECT c) || !ClientToScreen(hwnd, ref p))
+            if (CheckScaling)
             {
-                reason = "GetClientRect or ClientToScreen failed";
+                if (primaryHeight <= 0)
+                {
+                    reason = $"the primary monitor is {primaryHeight} high";
+                    return Read.Hard;
+                }
+
+                Display main = Display.displays[0];
+                if (Screen.fullScreen && main.systemWidth > 0 && (w != main.systemWidth || h != main.systemHeight))
+                {
+                    reason = $"KSP is fullscreen at {w}x{h} on a {main.systemWidth}x{main.systemHeight} monitor: its pointer is scaled";
+                    return Read.Hard;
+                }
+            }
+
+            if (!Win32.GetCursorPos(out Win32.POINT cursor))
+            {
+                reason = "GetCursorPos failed";
                 return Read.Hard;
             }
 
-            int w = c.Right - c.Left, h = c.Bottom - c.Top;
-            if (w <= 0 || h <= 0)
+            Vector2 raw = Input.mousePosition;
+            bool resting = havePrevious && raw == previousRaw && cursor.X == previousCursor.X && cursor.Y == previousCursor.Y && w == previousW && h == previousH;
+            havePrevious = true;
+            previousRaw = raw;
+            previousCursor = cursor;
+            previousW = w;
+            previousH = h;
+            if (resting) Consider(cursor, raw, h);
+
+            if (!haveCorner)
             {
-                reason = $"the main window's client rect is {w}x{h}";
+                reason = "waiting for the pointer to rest once (the main window's place is learnt from it)";
                 return Read.Transient;
             }
 
-            if (primaryHeight <= 0)
-            {
-                reason = $"the primary monitor is {primaryHeight} high";
-                return Read.Hard;
-            }
-
-            // the client area is the game's screen: another window (or a resize that hasn't reached Unity yet) is not the main one
-            if (w != Screen.width || h != Screen.height)
-            {
-                reason = $"the window's client area is {w}x{h} but Screen is {Screen.width}x{Screen.height}: not the main window, or the window is being resized";
-                return Read.Hard;
-            }
-
-            offset = new Vector2(p.X, primaryHeight - (p.Y + h));
+            offset = new Vector2(corner.x, primaryHeight - (corner.y + h));
             size = new Vector2(w, h);
             reason = null;
             return Read.Good;
         }
 
-        /// <summary>Reads the client rect once per frame.</summary>
+        void Consider(Win32.POINT cursor, Vector2 raw, int h)
+        {
+            // the desktop point of a raw position is (left + x, top + h - 1 - y)
+            var c = new Vector2Int(cursor.X - Mathf.RoundToInt(raw.x), cursor.Y + Mathf.RoundToInt(raw.y) - (h - 1));
+            if (haveCorner && c == corner)
+            {
+                pending = false;
+                return;
+            }
+
+            if (!haveCorner && Application.isFocused)
+            {
+                Take(c);
+                return;
+            }
+
+            if (pending && c == pendingCorner)
+            {
+                if (Math.Abs(cursor.X - pendingCursor.X) + Math.Abs(cursor.Y - pendingCursor.Y) >= ConfirmDistance) Take(c);
+                return;
+            }
+
+            pending = true;
+            pendingCorner = c;
+            pendingCursor = cursor;
+        }
+
+        void Take(Vector2Int c)
+        {
+            if (haveCorner) Debug.Log($"[SideView] pointer offset: the main window's client corner moved from {corner} to {c}");
+            corner = c;
+            haveCorner = true;
+            pending = false;
+        }
+
+        /// <summary>Samples the pointer once per frame.</summary>
         public void Refresh()
         {
             if (Time.frameCount == frame) return;
@@ -184,14 +187,7 @@ namespace SideView
             string reason;
             try
             {
-                result = ReadWindow(out offset, out size, out reason);
-                // a window that is gone, or one that isn't the main window: look again (at most once a second), then read again
-                if (result == Read.Hard && Time.realtimeSinceStartup >= nextFind)
-                {
-                    nextFind = Time.realtimeSinceStartup + FindRetrySeconds;
-                    FindWindow();
-                    result = ReadWindow(out offset, out size, out reason);
-                }
+                result = Sample(out offset, out size, out reason);
             }
             catch (Exception e)
             {

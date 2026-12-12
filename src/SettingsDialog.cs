@@ -54,7 +54,7 @@ namespace SideView
             {
                 SideViewHost host = SideViewHost.Instance;
                 if (host == null || !host.MainWindowFallbackActive) return "";
-                return $"KSP's main window could not be read ({host.OffsetFailReason ?? "unknown"}): SideView keeps it borderless fullscreen on display 0.";
+                return $"SideView can't map the pointer on KSP's main window ({host.OffsetFailReason ?? "unknown"}): SideView keeps it borderless fullscreen on display 0.";
             }
         }
 
