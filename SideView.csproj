@@ -37,6 +37,8 @@
         <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(KspData)/Managed/UnityEngine.InputLegacyModule.dll</HintPath><Private>False</Private></Reference>
         <Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(KspData)/Managed/UnityEngine.ImageConversionModule.dll</HintPath><Private>False</Private></Reference>
         <Reference Include="UnityEngine.Physics2DModule"><HintPath>$(KspData)/Managed/UnityEngine.Physics2DModule.dll</HintPath><Private>False</Private></Reference>
+        <!-- Unity 6 (KSP Retooled) only: used by src/Unity6Pointer.cs alone, never loaded on Unity 2019 -->
+        <Reference Include="0Harmony"><HintPath>$(KspData)/../GameData/000_Harmony/0Harmony.dll</HintPath><Private>False</Private></Reference>
     </ItemGroup>
 
     <Target Name="SideViewCopyBuild" AfterTargets="Build" Condition="'$(SideViewNoCopy)' != 'true' And '$(KspDir)' != '' And Exists('$(KspDir)\GameData')">

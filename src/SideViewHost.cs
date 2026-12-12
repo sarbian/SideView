@@ -78,6 +78,15 @@ namespace SideView
                 return;
             }
 
+            // Unity 6 (KSP Retooled) routes no pointer to an extra display by itself: SideView patches it with Harmony, so it
+            // needs Harmony there, and checks before any Activate() (a window nobody can click is worse than none)
+            Unity6 = Unity6Pointer.Needed;
+            if (Unity6 && !Unity6Pointer.HarmonyLoaded)
+            {
+                Deactivate("this Unity (6 or later) needs Harmony to route the pointer to the extra window, and Harmony is not installed");
+                return;
+            }
+
             // never throws at startup: whatever Unity does with the display, the game goes on without the window
             try
             {
@@ -90,8 +99,12 @@ namespace SideView
                 ApplyWindow(Settings.Width, Settings.Height, Settings.X, Settings.Y);
                 AddClearCamera(monitor);
                 Canvases = new CanvasRegistry(monitor);
+                // after Activate(): the patches find the extra window. If they fail the window stays open (it can't be closed)
+                // and says why in the log and Unity6PointerStatus.
+                if (Unity6 && !Unity6Pointer.Install(monitor))
+                    Debug.LogWarning("[SideView] the extra window is open but the pointer can't reach it: " + Unity6Pointer.Status);
                 gameObject.AddComponent<PointerLock>();
-                Debug.Log($"[SideView] window open on display {monitor} ({display.systemWidth}x{display.systemHeight})");
+                Debug.Log($"[SideView] window open on display {monitor} ({display.systemWidth}x{display.systemHeight}){(Unity6 ? ", Unity 6 pointer patches" : "")}");
             }
             catch (Exception e)
             {
@@ -113,6 +126,14 @@ namespace SideView
         void Update()
         {
             if (!Active) return;
+            if (Unity6)
+            {
+                // the patches read Input.mousePosition in the main window's frame directly: no input override and no
+                // main-window fallback (it would not help them)
+                Canvases?.RefreshScale();
+                return;
+            }
+
             pointer.Refresh();
             OffsetBaseInput.EnsureInstalled(pointer);
             Canvases?.RefreshScale(); // after the pointer work: a canvas that misbehaves must not keep the pointer from being corrected
@@ -154,39 +175,57 @@ namespace SideView
         // a module recreated by a scene change gets the override before its first Process
         void LateUpdate()
         {
-            if (Active) OffsetBaseInput.EnsureInstalled(pointer);
+            if (Active && !Unity6) OffsetBaseInput.EnsureInstalled(pointer);
         }
 
         readonly MainWindowPointer pointer = new MainWindowPointer();
 
         /// <summary>
+        ///     True on Unity 6 or later (KSP Retooled), where SideView routes the pointer with Harmony patches
+        ///     (<see cref="Unity6Pointer" />) instead of the offset override of Unity 2019. Set before the window opens.
+        /// </summary>
+        public bool Unity6 { get; private set; }
+
+        /// <summary>True while the Unity 6 pointer patches are in place.</summary>
+        public bool Unity6PointerActive => Active && Unity6 && Unity6Pointer.Installed;
+
+        /// <summary>What the Unity 6 pointer patches did (null on Unity 2019 or before the window opens).</summary>
+        public string Unity6PointerStatus => Unity6 ? Unity6Pointer.Status : null;
+
+        /// <summary>How many raw positions the Unity 6 patches turned into positions on the extra window (0 on Unity 2019).</summary>
+        public int Unity6PointerConversions => Unity6Pointer.Conversions;
+
+        /// <summary>
         ///     True while uGUI's pointer is corrected from the main window's client rect (the normal path). False while inactive,
         ///     and in the fallback, where SideView changes the main window instead.
         /// </summary>
-        public bool OffsetPathActive => Active && pointer.Ok;
+        public bool OffsetPathActive => Active && !Unity6 && pointer.Ok;
 
         /// <summary>
         ///     True when the main window could not be read for a persistent time (never found, failing reads, a window that isn't
         ///     the main one: 10 frames and 2 s) and SideView keeps it borderless fullscreen instead. A minimised window is not one.
         /// </summary>
-        public bool MainWindowFallbackActive => Active && pointer.NeedsFallback;
+        public bool MainWindowFallbackActive => Active && !Unity6 && pointer.NeedsFallback;
 
-        /// <summary>Why the offset path is not in use (null while it is, or while inactive).</summary>
-        public string OffsetFailReason => Active ? pointer.FailReason : null;
+        /// <summary>Why the offset path is not in use (null while it is, or while inactive, or on Unity 6, which doesn't use it).</summary>
+        public string OffsetFailReason => Active && !Unity6 ? pointer.FailReason : null;
 
         /// <summary>The offset added to a raw pointer position outside the main window's client rect (zero if not read).</summary>
         public Vector2 PointerOffset
         {
             get
             {
-                if (!Active) return Vector2.zero;
+                if (!Active || Unity6) return Vector2.zero;
                 pointer.Refresh();
                 return pointer.Offset;
             }
         }
 
-        /// <summary>The corrected position for a raw <c>Input.mousePosition</c> (the raw one while inactive or in the fallback).</summary>
-        public Vector2 CorrectPointer(Vector2 raw) => Active ? pointer.Correct(raw) : raw;
+        /// <summary>
+        ///     The corrected position for a raw <c>Input.mousePosition</c> (the raw one while inactive, in the fallback, and on
+        ///     Unity 6, where the patched <c>Display.RelativeMouseAt</c> takes the raw position).
+        /// </summary>
+        public Vector2 CorrectPointer(Vector2 raw) => Active && !Unity6 ? pointer.Correct(raw) : raw;
 
         /// <summary>True when <paramref name="input" /> is SideView's input override of the uGUI module.</summary>
         public bool IsPointerOverride(BaseInput input) => input is OffsetBaseInput;
