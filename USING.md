@@ -66,3 +66,16 @@ SideView leaves KSP's main window as KSP set it (windowed, borderless or fullscr
 - SideView follows KSP's UI scale on your canvas's `CanvasScaler.scaleFactor`. If your mod sets its own `scaleFactor`, SideView notices that the value is no longer the one it set and leaves that canvas alone.
 
 Leave the window on its own monitor: do not move it over KSP's main window.
+
+### On Unity 6 (KSP Retooled)
+
+The same `SideView.dll` and the same client calls work on KSP Retooled (Unity 6.7, Windows), but the pointer gets there another way:
+- **Two Harmony patches instead of the override:** Unity 6 no longer routes the pointer to an extra display by itself, so SideView patches `Display.RelativeMouseAt` and uGUI's `MultipleDisplayUtilities.RelativeMouseAtScaled`. It sets no `inputOverride` there.
+- **Harmony is needed on Unity 6 only.** Without it, SideView stays inactive and says so in the log.
+- **`PointerEventData.position` stays raw there.** `ToWindowPosition`, `PointerPosition` and `IsPointerOnWindow` give the same answers on both Unity versions, so code that goes through them needs no change. Never read `Input.mousePosition` or `eventData.position` directly as a window position.
+
+The real-mouse checks (MechJeb2_UI Spike 247, J2143 on Retooled and J2144 on KSP 1.12.5) passed on both:
+- the pointer helpers;
+- a button click;
+- a slider click and drag;
+- the camera lock, with no camera move from a right drag, middle drag or wheel on the window.

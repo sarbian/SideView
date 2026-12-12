@@ -105,6 +105,17 @@ Spikes first: the window, the clearing camera and a test canvas, with the four u
 - Each frame (early `Update`), SideView sets an `InputLockManager` lock (id `SideView`) while the pointer is on the window, and removes it when it leaves, on scene change and when SideView is destroyed. The `ControlTypes` mask is `CAMERACONTROLS` (Spike 227).
 - A mod that wants KSP's controls while the pointer is on the window (a map view) can ask SideView to skip the lock while its own flag is set.
 
+### Unity 6 (KSP Retooled), added 2026-12-12
+
+- **Same window:** `Display.Activate` + `SetParams`, as on Unity 2019.
+- **The problem:** on Unity 6, `Display.RelativeMouseAt` answers (0, 0, 0) for a pointer on an activated extra display, so uGUI reaches none of its canvases (MechJeb2_UI Spike 247, J2134). The offset override then does nothing.
+- **The fix:** when uGUI has `MultipleDisplayUtilities.RelativeMouseAtScaled` (Unity 2020 and later), `src/Unity6Pointer.cs` patches it and `Display.RelativeMouseAt` with Harmony prefixes. They turn a raw `Input.mousePosition` whose desktop point is on the extra window's client, with that window on top there, into (x, y, display).
+- **What the host skips there:** no offset override and no main-window fallback.
+- **Harmony** is a dependency on Unity 6 only, and is checked before `Activate()`.
+- **Unity 2019 is unchanged:** Spike 229's automatic set, J2139, passed 64 with 0 failures.
+- **Real mouse, both versions:** J2143 (Retooled) passed 16/16 and J2144 (KSP 1.12.5) 15/15, with one check skipped where another app covered KSP's window.
+- A `GameWindow` backend (closable, any monitor) is a possible later option on Unity 6; see `docs/Second window on KSP Retooled (Unity 6.7).md` on master.
+
 ### The client source file
 
 - SideView publishes `SideViewClient.cs`. A mod copies it into its source, under its own namespace.
