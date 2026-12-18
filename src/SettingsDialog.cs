@@ -233,12 +233,12 @@ namespace SideView
 
         static TMP_InputField ScaleField() => scaleInput?.uiItem != null ? scaleInput.uiItem.GetComponent<TMP_InputField>() : null;
 
-        // like ReadField: an empty or bad field keeps the current scale; a number out of range is clamped into 0.5 to 4
+        // like ReadField: an empty or bad field keeps the current scale; a number is clamped into 0.5 to 4 and rounded to 3 decimals
         static float ReadScale(float current, ref string problem)
         {
             string text = ScaleField()?.text;
             if (text != null && float.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && !float.IsNaN(v) && !float.IsInfinity(v))
-                return Settings.Clamp(v);
+                return Settings.StoredScale(v);
             problem += $"Screen scale '{text}' is not a number, kept {Settings.ScaleText(current)}. ";
             return current;
         }

@@ -142,6 +142,12 @@ namespace SideView
 
         public static string ScaleText(float scale) => scale.ToString("0.###", CultureInfo.InvariantCulture);
 
+        /// <summary>
+        ///     The screen scale clamped and rounded to 3 decimals, as <see cref="ScaleText" /> writes it: the value used live is the
+        ///     one the file gives back after a restart.
+        /// </summary>
+        public static float StoredScale(float screenScale) => (float)Math.Round(Clamp(screenScale), 3, MidpointRounding.AwayFromZero);
+
         static string ColorText(Color c) =>
             string.Join(",", new[] { c.r, c.g, c.b, c.a }.Select(v => v.ToString("0.###", CultureInfo.InvariantCulture)));
 
@@ -179,8 +185,8 @@ namespace SideView
             if (text == null) return def;
             if (float.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && !float.IsNaN(v) && !float.IsInfinity(v))
             {
-                float clamped = Clamp(v);
-                if (clamped != v) Warn($"settings.cfg: '{key}' {text} is out of range, using {ScaleText(clamped)} ({ScaleText(MinScreenScale)} to {ScaleText(MaxScreenScale)})");
+                float clamped = StoredScale(v);
+                if (Clamp(v) != v) Warn($"settings.cfg: '{key}' {text} is out of range, using {ScaleText(clamped)} ({ScaleText(MinScreenScale)} to {ScaleText(MaxScreenScale)})");
                 return clamped;
             }
 
