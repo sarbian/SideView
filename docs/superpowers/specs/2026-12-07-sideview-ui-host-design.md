@@ -98,15 +98,15 @@ Spikes first: the window, the clearing camera and a test canvas, with the four u
 
 ### Settings
 
-- `GameData/SideView/PluginData/settings.cfg`: `enabled`, `monitor` (Unity display index, default 1), `width`, `height`, `x`, `y` (relative to that monitor; defaults to the full monitor), `clearColor`. SideView writes the defaults on the first run.
-- A settings window built with KSP's `PopupDialog` / `DialogGUI`: enabled, monitor (lists the monitors Unity sees, with their sizes), size, position, Apply, Save. It notes that a monitor change needs a restart and, when the pointer-offset path can't read the main window, that SideView then keeps KSP's main window borderless fullscreen on the primary monitor. *(Builder's call, proposed by Claude.)*
+- `GameData/SideView/PluginData/settings.cfg`: `enabled`, `monitor` (Unity display index, default 1), `width`, `height`, `x`, `y` (relative to that monitor; defaults to the full monitor), `clearColor`, `screenScale`. SideView writes the defaults on the first run.
+- A settings window built with KSP's `PopupDialog` / `DialogGUI`: enabled, monitor (lists the monitors Unity sees, with their sizes), size, position, screen scale, Apply, Save. It notes that a monitor change needs a restart and, when the pointer-offset path can't read the main window, that SideView then keeps KSP's main window borderless fullscreen on the primary monitor. *(Builder's call, proposed by Claude.)*
 - Opened from a button on the main menu and an `ApplicationLauncher` button in the Space Center and flight. *(Claude's proposal; the exact scenes are the builder's call.)*
 
 ### Canvas per mod
 
 - A mod asks for a canvas with an id (its name). SideView creates a `Canvas` (ScreenSpaceOverlay, `targetDisplay` = the extra display), a `CanvasScaler`, a `GraphicRaycaster`, under a `DontDestroyOnLoad` root. It returns the canvas's `RectTransform`. The same id returns the same canvas.
 - Sorting order: SideView sets each canvas's order (in request order, or a priority the mod passes). The base value sits in KSP's UI range so mods' tooltips and popups behave as on the main screen. *(Range to settle by the builder.)*
-- Scale: the scaler follows KSP's UI scale (`GameSettings.UI_SCALE`) unless the mod sets it. *(Proposed by Claude.)*
+- Scale: the scaler follows KSP's UI scale (`GameSettings.UI_SCALE`) times SideView's screen scale (`screenScale`, 0.5 to 4, default 1: the extra monitor's own size and density), unless the mod sets it. A saved change applies to the live canvases without a restart. *(Proposed by Claude; the screen scale decided with the user.)*
 - A mod can release its canvas, which destroys it.
 - Canvases are overlay canvases: Spike 227 showed events reach them on display 1 without any change to uGUI.
 

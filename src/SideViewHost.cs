@@ -98,7 +98,7 @@ namespace SideView
                 Active = true;
                 ApplyWindow(Settings.Width, Settings.Height, Settings.X, Settings.Y);
                 AddClearCamera(monitor);
-                Canvases = new CanvasRegistry(monitor);
+                Canvases = new CanvasRegistry(monitor, () => Settings.ScreenScale);
                 // after Activate(): the patches find the extra window. If they fail the window stays open (it can't be closed)
                 // and says why in the log and Unity6PointerStatus.
                 if (Unity6 && !Unity6Pointer.Install(monitor, pointer))

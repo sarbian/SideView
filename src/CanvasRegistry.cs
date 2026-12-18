@@ -8,8 +8,9 @@ namespace SideView
     /// <summary>
     ///     One overlay canvas per mod id on the extra display, all under one <c>DontDestroyOnLoad</c> root. Every canvas is a
     ///     root canvas (the root object has no Canvas), ScreenSpaceOverlay with <c>targetDisplay</c> = the extra display, a
-    ///     ConstantPixelSize <see cref="CanvasScaler" /> following <c>GameSettings.UI_SCALE</c>, and a
-    ///     <see cref="GraphicRaycaster" />. Main thread only (it is called from mods' Unity code).
+    ///     ConstantPixelSize <see cref="CanvasScaler" /> at <c>GameSettings.UI_SCALE</c> times SideView's screen scale
+    ///     (<see cref="Settings.ScreenScale" />), and a <see cref="GraphicRaycaster" />. Main thread only (it is called from
+    ///     mods' Unity code).
     /// </summary>
     internal sealed class CanvasRegistry
     {
@@ -33,13 +34,16 @@ namespace SideView
         }
 
         readonly int display;
+        readonly System.Func<float> screenScale;
         readonly GameObject root;
         readonly Dictionary<string, Entry> canvases = new Dictionary<string, Entry>();
         float appliedScale = -1f;
 
-        internal CanvasRegistry(int display)
+        /// <param name="screenScale">The screen scale, read each frame (the live setting, so a saved change applies at once).</param>
+        internal CanvasRegistry(int display, System.Func<float> screenScale)
         {
             this.display = display;
+            this.screenScale = screenScale;
             root = new GameObject("SideView.Canvases");
             Object.DontDestroyOnLoad(root);
         }
@@ -85,8 +89,8 @@ namespace SideView
         }
 
         /// <summary>
-        ///     Follows <c>GameSettings.UI_SCALE</c> when the player changes it. A canvas whose scaler is gone, or whose scale
-        ///     factor is no longer the one SideView set (the mod chose its own), is left alone.
+        ///     Follows <c>GameSettings.UI_SCALE</c> and the screen scale when the player changes either. A canvas whose scaler
+        ///     is gone, or whose scale factor is no longer the one SideView set (the mod chose its own), is left alone.
         /// </summary>
         internal void RefreshScale()
         {
@@ -108,7 +112,7 @@ namespace SideView
         {
             float s = GameSettings.UI_SCALE;
             if (!(s > 0.01f)) s = 1f; // not loaded yet, or nonsense
-            return s;
+            return s * Settings.Clamp(screenScale != null ? screenScale() : 1f);
         }
     }
 }

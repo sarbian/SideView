@@ -10,13 +10,17 @@ namespace SideView
     /// <summary>
     ///     SideView's settings, kept in <c>GameData/SideView/PluginData/settings.cfg</c>: a <c>SideView</c> node with
     ///     <c>enabled</c>, <c>monitor</c> (Unity display index), <c>width</c>, <c>height</c>, <c>x</c>, <c>y</c> (pixels, x and y
-    ///     from that monitor's origin) and <c>clearColor</c> (<c>r,g,b</c> or <c>r,g,b,a</c>, 0 to 1). A file with the keys at
-    ///     its top level is read too. A missing key keeps its default; a bad value falls back to the default with one
-    ///     <c>[SideView]</c> warning (also kept in <see cref="Warnings" />).
+    ///     from that monitor's origin), <c>clearColor</c> (<c>r,g,b</c> or <c>r,g,b,a</c>, 0 to 1) and <c>screenScale</c> (the
+    ///     multiplier on KSP's UI scale for the mods' canvases, <see cref="MinScreenScale" /> to <see cref="MaxScreenScale" />).
+    ///     A file with the keys at its top level is read too. A missing key keeps its default; a bad value falls back to the
+    ///     default, and a screen scale out of range is clamped into it, each with one <c>[SideView]</c> warning (also kept in
+    ///     <see cref="Warnings" />).
     /// </summary>
     internal sealed class Settings
     {
         const string NodeName = "SideView";
+
+        public const float MinScreenScale = 0.5f, MaxScreenScale = 4f;
 
         /// <summary>Whether SideView opens its window at all.</summary>
         public bool Enabled = true;
@@ -31,6 +35,12 @@ namespace SideView
         public int X, Y;
 
         public Color ClearColor = Color.black;
+
+        /// <summary>
+        ///     The scale of this monitor, on top of KSP's: every canvas SideView lends gets <c>GameSettings.UI_SCALE</c> times
+        ///     this. Read live by <see cref="CanvasRegistry" />, so a change takes effect without a restart.
+        /// </summary>
+        public float ScreenScale = 1f;
 
         /// <summary>What was wrong in the file, one entry per bad value.</summary>
         public readonly List<string> Warnings = new List<string>();
@@ -66,6 +76,7 @@ namespace SideView
             s.X = s.ReadInt(node, "x", s.X, 0);
             s.Y = s.ReadInt(node, "y", s.Y, 0);
             s.ClearColor = s.ReadColor(node, "clearColor", s.ClearColor);
+            s.ScreenScale = s.ReadScale(node, "screenScale", s.ScreenScale);
             return s;
         }
 
@@ -83,8 +94,9 @@ namespace SideView
                 n.AddValue("x", X.ToString(CultureInfo.InvariantCulture));
                 n.AddValue("y", Y.ToString(CultureInfo.InvariantCulture));
                 n.AddValue("clearColor", ColorText(ClearColor));
+                n.AddValue("screenScale", ScaleText(ScreenScale));
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-                root.Save(FilePath, "SideView settings: width and height 0 mean the whole monitor; x and y are from the monitor's origin; clearColor is r,g,b,a (0 to 1)");
+                root.Save(FilePath, "SideView settings: width and height 0 mean the whole monitor; x and y are from the monitor's origin; clearColor is r,g,b,a (0 to 1); screenScale multiplies KSP's UI scale on this monitor (0.5 to 4)");
             }
             catch (Exception e)
             {
@@ -124,6 +136,18 @@ namespace SideView
             if (y + height > monitorHeight) y = monitorHeight - height;
         }
 
+        /// <summary>The screen scale kept within <see cref="MinScreenScale" /> to <see cref="MaxScreenScale" /> (NaN gives 1).</summary>
+        public static float Clamp(float screenScale) =>
+            float.IsNaN(screenScale) ? 1f : Mathf.Clamp(screenScale, MinScreenScale, MaxScreenScale);
+
+        public static string ScaleText(float scale) => scale.ToString("0.###", CultureInfo.InvariantCulture);
+
+        /// <summary>
+        ///     The screen scale clamped and rounded to 3 decimals, as <see cref="ScaleText" /> writes it: the value used live is the
+        ///     one the file gives back after a restart.
+        /// </summary>
+        public static float StoredScale(float screenScale) => (float)Math.Round(Clamp(screenScale), 3, MidpointRounding.AwayFromZero);
+
         static string ColorText(Color c) =>
             string.Join(",", new[] { c.r, c.g, c.b, c.a }.Select(v => v.ToString("0.###", CultureInfo.InvariantCulture)));
 
@@ -151,6 +175,22 @@ namespace SideView
             if (text == null) return def;
             if (int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v >= min) return v;
             BadValue(key, text, def.ToString(CultureInfo.InvariantCulture));
+            return def;
+        }
+
+        // a number out of range is clamped into it (with a warning), anything else keeps the default
+        float ReadScale(ConfigNode node, string key, float def)
+        {
+            string text = node.GetValue(key);
+            if (text == null) return def;
+            if (float.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && !float.IsNaN(v) && !float.IsInfinity(v))
+            {
+                float clamped = StoredScale(v);
+                if (Clamp(v) != v) Warn($"settings.cfg: '{key}' {text} is out of range, using {ScaleText(clamped)} ({ScaleText(MinScreenScale)} to {ScaleText(MaxScreenScale)})");
+                return clamped;
+            }
+
+            BadValue(key, text, ScaleText(def));
             return def;
         }
 

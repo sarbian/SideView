@@ -10,8 +10,9 @@ namespace SideView
     ///     <c>SideViewSettings</c>, opened by <see cref="SideViewButtons" />. It edits a draft: Enabled and the monitor only
     ///     change the saved settings (Save) and take effect at the next start, since <c>Display.Activate()</c> can't be undone.
     ///     Apply moves and sizes the open window through <see cref="SideViewHost.ApplyWindow" /> (which clamps it into its
-    ///     monitor with <see cref="Settings.Clamp" />) and shows the clamped values back. Save applies the fields first, then
-    ///     writes <c>settings.cfg</c>.
+    ///     monitor with <see cref="Settings.Clamp" />) and shows the clamped values back. Apply also sets the screen scale
+    ///     (clamped to 0.5 to 4), which the mods' canvases follow at once. Save applies the fields first, then writes
+    ///     <c>settings.cfg</c>.
     /// </summary>
     internal static class SettingsDialog
     {
@@ -23,6 +24,7 @@ namespace SideView
         static string status = "";
         static readonly DialogGUITextInput[] inputs = new DialogGUITextInput[4]; // width, height, x, y
         static readonly string[] inputNames = { "SideViewWidth", "SideViewHeight", "SideViewX", "SideViewY" };
+        static DialogGUITextInput scaleInput; // SideViewScreenScale
 
         /// <summary>The open dialog, null while closed.</summary>
         public static PopupDialog Dialog => dialog;
@@ -109,9 +111,11 @@ namespace SideView
             inputs[3] = Input(s.Y);
             rows.Add(new DialogGUIHorizontalLayout(TextAnchor.MiddleLeft, new DialogGUILabel("Width x height (0 = monitor)", 200f, 24f), inputs[0], inputs[1]));
             rows.Add(new DialogGUIHorizontalLayout(TextAnchor.MiddleLeft, new DialogGUILabel("Position x, y (from the corner)", 200f, 24f), inputs[2], inputs[3]));
-            rows.Add(new DialogGUILabel("The monitor and Enabled take effect at the next start. The window is kept inside the chosen monitor (its position is relative to it).", 380f, 48f));
+            scaleInput = new DialogGUITextInput(Settings.ScaleText(s.ScreenScale), false, 6, text => text, 90f, 24f);
+            rows.Add(new DialogGUIHorizontalLayout(TextAnchor.MiddleLeft, new DialogGUILabel("Screen scale (x KSP's UI scale)", 200f, 24f), scaleInput));
+            rows.Add(new DialogGUILabel("The monitor and Enabled take effect at the next start. The window is kept inside the chosen monitor (its position is relative to it). The screen scale (0.5 to 4) applies at once to every mod's window here.", 380f, 64f));
             rows.Add(new DialogGUILabel(() => RestartNote, 380f, 36f));
-            rows.Add(new DialogGUILabel(() => status, 380f, 36f));
+            rows.Add(new DialogGUILabel(() => status, 380f, 48f));
 
             var apply = new DialogGUIButton("Apply", Apply, false);
             var save = new DialogGUIButton("Save", Save, false);
@@ -132,6 +136,7 @@ namespace SideView
 
             for (int i = 0; i < inputs.Length; i++)
                 if (inputs[i].uiItem != null) inputs[i].uiItem.name = inputNames[i];
+            Name(scaleInput, "SideViewScreenScale");
             Name(apply, "SideViewApply");
             Name(save, "SideViewSave");
             Name(close, "SideViewClose");
@@ -216,10 +221,29 @@ namespace SideView
             SetField(1, s.Height);
             SetField(2, s.X);
             SetField(3, s.Y);
-            status = problem + (host.Active && !applied ? "Nothing changed: the display reports no size." : host.Active ? $"Applied: {s.Width}x{s.Height} at {s.X},{s.Y}." : $"Window not open: {s.Width}x{s.Height} at {s.X},{s.Y} kept for the next start.");
+
+            // the screen scale: CanvasRegistry reads it every frame, so the mods' canvases follow it from the next frame
+            s.ScreenScale = ReadScale(s.ScreenScale, ref problem);
+            TMP_InputField scaleField = ScaleField();
+            if (scaleField != null) scaleField.text = Settings.ScaleText(s.ScreenScale);
+
+            status = problem + (host.Active && !applied ? "Nothing changed: the display reports no size." : host.Active ? $"Applied: {s.Width}x{s.Height} at {s.X},{s.Y}." : $"Window not open: {s.Width}x{s.Height} at {s.X},{s.Y} kept for the next start.")
+                     + $" Screen scale {Settings.ScaleText(s.ScreenScale)}.";
         }
 
-        /// <summary>Applies the fields, then writes Enabled, the monitor and the window to <c>settings.cfg</c>.</summary>
+        static TMP_InputField ScaleField() => scaleInput?.uiItem != null ? scaleInput.uiItem.GetComponent<TMP_InputField>() : null;
+
+        // like ReadField: an empty or bad field keeps the current scale; a number is clamped into 0.5 to 4 and rounded to 3 decimals
+        static float ReadScale(float current, ref string problem)
+        {
+            string text = ScaleField()?.text;
+            if (text != null && float.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && !float.IsNaN(v) && !float.IsInfinity(v))
+                return Settings.StoredScale(v);
+            problem += $"Screen scale '{text}' is not a number, kept {Settings.ScaleText(current)}. ";
+            return current;
+        }
+
+        /// <summary>Applies the fields, then writes Enabled, the monitor, the window and the screen scale to <c>settings.cfg</c>.</summary>
         public static void Save()
         {
             SideViewHost host = SideViewHost.Instance;

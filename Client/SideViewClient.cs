@@ -49,9 +49,9 @@ internal static class SideViewClient
 
     /// <summary>
     ///     The root RectTransform of your canvas on SideView's window (made on the first call for this id, then the same one):
-    ///     a screen-space overlay canvas on the extra display, scaled by KSP's UI scale. Put your uGUI under it. Higher
-    ///     <paramref name="priority" /> draws above and gets clicks first. Null while SideView is not there, not active, or the id is
-    ///     null or empty: ask again later (once <see cref="IsAvailable" /> is true).
+    ///     a screen-space overlay canvas on the extra display, scaled by KSP's UI scale times SideView's screen scale. Put your
+    ///     uGUI under it. Higher <paramref name="priority" /> draws above and gets clicks first. Null while SideView is not there,
+    ///     not active, or the id is null or empty: ask again later (once <see cref="IsAvailable" /> is true).
     /// </summary>
     public static RectTransform GetCanvas(string id, int priority = 0)
     {
