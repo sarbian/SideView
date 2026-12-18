@@ -11,7 +11,7 @@ Copy [`Client/SideViewClient.cs`](Client/SideViewClient.cs) into your mod's sour
 | Call | Meaning |
 |---|---|
 | `SideViewClient.IsAvailable` | True while SideView has its extra window open. |
-| `GetCanvas(string id, int priority = 0)` | Your canvas's root `RectTransform`, made on the first call for this `id` (use your mod's name), the same one after. Overlay, on the extra display, scaled by KSP's UI scale. Higher `priority` draws above and gets clicks first. |
+| `GetCanvas(string id, int priority = 0)` | Your canvas's root `RectTransform`, made on the first call for this `id` (use your mod's name), the same one after. Overlay, on the extra display, scaled by KSP's UI scale times SideView's screen scale. Higher `priority` draws above and gets clicks first. |
 | `ReleaseCanvas(string id)` | Destroys the canvas and everything under it. |
 | `IsPointerOnWindow` | True while the real mouse pointer is over SideView's window. |
 | `PointerPosition` | The real pointer in the window's pixels, from its bottom-left corner; zero when it is not on the window. |
@@ -63,7 +63,7 @@ SideView leaves KSP's main window as KSP set it (windowed, borderless or fullscr
 - `Input.mousePosition` itself is not corrected, so do not read it for the extra window. Use `PointerPosition` and `IsPointerOnWindow`.
 - While the pointer is on the window SideView locks KSP's camera controls (`ControlTypes.CAMERACONTROLS`), so the wheel and the right-drag over your panels don't move the flight camera behind them. If your window needs the wheel or the drag for itself (a 3D view, say), call `SetLockSkipped(id, true)` while it does and `SetLockSkipped(id, false)` when done, always in pairs; the lock stays off while any id asks.
 - If your mod sets its own `inputOverride` on the uGUI input module, SideView wraps it: both keep working. One caveat: a mod that clears its override only `if (module.inputOverride == mine)` never sees its own override there, because SideView's sits on the module: yours stays as SideView's inner source until your mod sets the module's override again.
-- SideView follows KSP's UI scale on your canvas's `CanvasScaler.scaleFactor`. If your mod sets its own `scaleFactor`, SideView notices that the value is no longer the one it set and leaves that canvas alone.
+- Your canvas's `CanvasScaler.scaleFactor` is KSP's UI scale times SideView's screen scale, a setting of the player's for the extra monitor (0.5 to 4, default 1, in SideView's settings window), and SideView keeps it there when either changes. If your mod sets its own `scaleFactor`, SideView notices that the value is no longer the one it set and leaves that canvas alone.
 
 Leave the window on its own monitor: do not move it over KSP's main window.
 

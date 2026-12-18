@@ -23,7 +23,7 @@ namespace SideView
 
         /// <summary>
         ///     The root RectTransform of the canvas for <paramref name="id" /> (a mod's name), made on first request: overlay,
-        ///     on the extra display, scaled by the UI scale. The same id gives the same canvas (a later priority is ignored).
+        ///     on the extra display, scaled by KSP's UI scale times the screen scale. The same id gives the same canvas (a later priority is ignored).
         ///     Higher <paramref name="priority" /> draws above and gets clicks first. Null when SideView is inactive or the id is
         ///     null or empty.
         /// </summary>
